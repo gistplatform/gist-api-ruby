@@ -1,6 +1,6 @@
 # gist_api
 
-A dependency-free Ruby client for the [Gist API](https://developers.getgist.com/) — contacts, conversations, events, tags, subscription types, segments, forms, campaigns, teams and teammates.
+A dependency-free Ruby client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles and collections, news, file uploads and ecommerce.
 
 ## Installation
 
@@ -180,7 +180,7 @@ client.conversations.untag(id, message_id: 500, tag_id: 12)
 # Search conversations; list options (page, per_page, order, order_by, status,
 # updated_since, created_since, starting_after) go in the query
 results = client.conversations.search(
-  [{ criteria: [{ key: "state", operator: "is", value: "open" }] }],
+  [{ criteria: [{ key: "state", operator: "=", value: "open" }] }],
   per_page: 50
 )
 
@@ -305,7 +305,7 @@ client.companies.contacts(7)
 
 # Company properties (custom fields)
 client.company_properties.list
-client.company_properties.create(name: "Plan", type: "string")
+client.company_properties.create(name: "Monthly Spend", data_type: "number", description: "MRR in USD")
 ```
 
 ## Notes
@@ -335,7 +335,7 @@ client.company_notes.list(7)
 # Pipelines
 client.pipelines.list
 client.pipelines.find(3)
-client.pipelines.create(name: "Sales", stages: [{ name: "Lead" }, { name: "Won" }])
+client.pipelines.create(name: "Sales", stages: [{ name: "Lead", probability: 10 }, { name: "Won", probability: 100 }])
 client.pipelines.update(3, name: "Sales")
 # Deleting a pipeline that still has deals raises GistAPI::ApiError with status 409
 client.pipelines.delete(3)
@@ -343,7 +343,7 @@ client.pipelines.delete(3)
 # Stages belong to a pipeline
 client.stages.list(3)
 client.stages.find(3, 11)
-client.stages.create(3, name: "Demo")
+client.stages.create(3, name: "Demo", probability: 50)
 client.stages.update(3, 11, name: "Demo booked")
 client.stages.delete(3, 11)
 ```
@@ -359,10 +359,10 @@ client.deals.find(21)
 client.deals.find_by(external_id: "crm-21")
 
 # Create or update: matches an existing deal by external_id
-client.deals.create(external_id: "crm-21", name: "Acme renewal", pipeline_id: 3, stage_id: 11)
+client.deals.create(external_id: "crm-21", name: "Acme renewal", stage_id: 11, amount: 4990)
 
 # Update and delete
-client.deals.update(21, value: 5000)
+client.deals.update(21, amount: 5000)
 client.deals.delete(21)
 ```
 
@@ -375,21 +375,29 @@ client.articles.find("how-to-reset")
 client.articles.search(search_text: "refund")
 client.articles.settings
 
-# Create, update and delete articles
+# Create, update and delete articles; parent_id is the collection's id
 client.articles.create(
-  translations: { en: { title: "Refunds", content: "<p>…</p>" } },
-  collection_id: "getting-started"
+  parent_id: 2,
+  translations: {
+    en: { title: "Refunds", description: "How refunds work", html_text: "<p>…</p>", status: "draft", author_id: 9 }
+  }
 )
-client.articles.update("how-to-reset", translations: { en: { title: "Refund policy" } })
+client.articles.update(
+  "how-to-reset",
+  translations: { en: { title: "Refund policy", html_text: "<p>…</p>", status: "published", author_id: 9 } }
+)
 client.articles.delete("how-to-reset") # => {"message"=>…}
 
 # Collections
 client.collections.list
 client.collections.find("getting-started")
 client.collections.create(translations: { en: { name: "Billing" } }, parent_collection_id: "getting-started")
+# collections.update currently returns 500 from the API (fixed server-side separately)
 client.collections.update("getting-started", translations: { en: { name: "Getting started" } })
 client.collections.delete("getting-started") # => {"message"=>…}
 ```
+
+The API's page links for `articles.search` and for `articles.list(collection_id: …)` currently drop `search_text` and `collection_id`, so `next_page` on those lists returns unfiltered results. Pass `page:` yourself until the API is fixed.
 
 ## Assets
 
@@ -413,12 +421,13 @@ client.news_centers.list
 client.news_centers.find(1)
 
 # News items in a news center
-client.news_items.list(1, status: "published")
+client.news_items.list(1, status: "live")
 client.news_items.find(1, 4)
 # cover_image_url can be an assets.upload url
 client.news_items.create(
   1,
   author_id: 9,
+  status: "draft",
   translations: { en: { title: "New reports", content: "<p>…</p>" } }
 )
 client.news_items.update(1, 4, translations: { en: { title: "Updated reports" } })
@@ -428,35 +437,44 @@ client.news_items.delete(1, 4)
 ## Ecommerce
 
 ```ruby
-# client.ecommerce groups the ecommerce resources; there are no list or delete
-# calls except those shown
+# client.ecommerce groups the ecommerce resources. Stores are identified by the
+# store_id the API returns; customers, products, variants, categories and orders
+# by the ids you send when you create them. Only stores can be listed, and only
+# carts can be deleted.
+store = client.ecommerce.stores.create(name: "Acme Store", domain: "https://shop.acme.com", currency_code: "USD")
+store_id = store["store_id"]
 client.ecommerce.stores.list
-client.ecommerce.stores.find("store-1")
-client.ecommerce.stores.create(name: "Acme Store", domain: "shop.acme.com")
-client.ecommerce.stores.update("store-1", name: "Acme Store")
+client.ecommerce.stores.find(store_id)
+client.ecommerce.stores.update(store_id, name: "Acme")
 
-client.ecommerce.customers.find("store-1", "c1")
-client.ecommerce.customers.create("store-1", email: "ada@example.com", name: "Ada")
-client.ecommerce.customers.update("store-1", "c1", email: "ada@example.com")
+client.ecommerce.customers.create(store_id, customer_id: "c1", email_address: "ada@example.com", first_name: "Ada")
+client.ecommerce.customers.find(store_id, "c1")
+client.ecommerce.customers.update(store_id, "c1", last_name: "Lovelace")
 
-client.ecommerce.orders.create("store-1", customer_id: "c1")
-client.ecommerce.orders.update("store-1", "o1", status: "paid")
+client.ecommerce.categories.create(store_id, category_id: "cat1", name: "Widgets")
+client.ecommerce.categories.find(store_id, "cat1")
+client.ecommerce.categories.update(store_id, "cat1", name: "Widgets and gadgets")
 
-client.ecommerce.products.find("store-1", "p1")
-client.ecommerce.products.create("store-1", name: "Widget", price: 10)
-client.ecommerce.products.update("store-1", "p1", price: 12)
+client.ecommerce.products.create(store_id, product_id: "p1", title: "Widget", price: 1000)
+client.ecommerce.products.find(store_id, "p1")
+client.ecommerce.products.update(store_id, "p1", price: 1200)
 
-client.ecommerce.variants.find("store-1", "p1", "v1")
-client.ecommerce.variants.create("store-1", "p1", name: "Large")
-client.ecommerce.variants.update("store-1", "p1", "v1", price: 12)
+client.ecommerce.variants.create(store_id, "p1", product_variant_id: "v1", title: "Large widget", price: 1200)
+client.ecommerce.variants.find(store_id, "p1", "v1")
+client.ecommerce.variants.update(store_id, "p1", "v1", price: 1300)
 
-client.ecommerce.categories.find("store-1", "cat1")
-client.ecommerce.categories.create("store-1", name: "Widgets")
-client.ecommerce.categories.update("store-1", "cat1", name: "Widgets and gadgets")
+line_items = [{ product_id: "p1", product_variant_id: "v1", quantity: 1, price: 1200 }]
 
-# Create or replace the customer's active cart
-client.ecommerce.carts.create("store-1", "c1", line_items: [{ product_id: "p1", quantity: 1 }])
-client.ecommerce.carts.delete("store-1", "c1")
+# Create or replace the customer's active cart, then remove it
+client.ecommerce.carts.create(store_id, "c1", currency_code: "USD", order_total: 1200, line_items: line_items,
+                                              checkout_url: "https://shop.acme.com/cart")
+client.ecommerce.carts.delete(store_id, "c1")
+
+# Orders need processed_at; updates must send line_items too
+client.ecommerce.orders.create(store_id, order_id: "o1", customer_id: "c1", currency_code: "USD", order_total: 1200,
+                                         financial_status: "pending", processed_at: "2026-12-18T10:00:00",
+                                         line_items: line_items)
+client.ecommerce.orders.update(store_id, "o1", financial_status: "paid", line_items: line_items)
 ```
 
 ## Workspace
@@ -623,7 +641,7 @@ bundle install
 bundle exec rake # runs RSpec and RuboCop
 ```
 
-`script/smoke.rb` is a manual smoke test against a live API. It creates, updates and deletes records across most resources (companies, deals, pipelines, notes, draft articles and news items, ecommerce records) and should only run against a test workspace:
+`script/smoke.rb` (with `script/smoke_more.rb`) is a manual smoke test against a live API. It creates, updates and deletes records across most resources (contacts, conversations, tags, companies, deals, pipelines, notes, draft articles and news items) and adds ecommerce records and an uploaded image that the API can't delete, so run it only against a test workspace and never in CI:
 
 ```sh
 GIST_API_KEY=your-api-key ruby script/smoke.rb
