@@ -107,6 +107,54 @@ RSpec.describe "errors returned with HTTP 200" do
     expect(a_request(:get, "https://api.getgist.com/contacts/5")).to have_been_made.once
   end
 
+  it "raises from PATCH and DELETE helpers too" do
+    stub_request(:patch, "https://api.getgist.com/conversations/7").to_return(status: 200, body: failure_body)
+    stub_request(:delete, "https://api.getgist.com/tags/3").to_return(status: 200, body: failure_body)
+
+    expect { client.conversations.update(7, state: "closed") }.to raise_error(GistAPI::UnprocessableEntityError)
+    expect { client.tags.delete(3) }.to raise_error(GistAPI::UnprocessableEntityError)
+  end
+
+  it "raises on a top-level String errors value and uses it as the message" do
+    stub_request(:get, "https://api.getgist.com/contacts/5").to_return(
+      status: 200, body: JSON.generate("errors" => "Invalid email")
+    )
+
+    expect { client.contacts.find(5) }.to raise_error(GistAPI::UnprocessableEntityError, "Invalid email")
+  end
+
+  it "raises on a non-empty errors Hash with the generic message" do
+    stub_request(:get, "https://api.getgist.com/contacts/5").to_return(
+      status: 200, body: JSON.generate("errors" => { "email" => ["is invalid"] })
+    )
+
+    expect { client.contacts.find(5) }
+      .to raise_error(GistAPI::UnprocessableEntityError, "The API returned errors with HTTP 200")
+  end
+
+  it "returns bodies whose errors value is a number, true or blank" do
+    [0, true, " "].each do |value|
+      stub_request(:get, "https://api.getgist.com/contacts/5").to_return(
+        status: 200, body: JSON.generate("errors" => value)
+      )
+
+      expect(client.contacts.find(5)).to eq("errors" => value)
+    end
+  end
+
+  it "returns non-Hash bodies unchanged" do
+    stub_request(:get, "https://api.getgist.com/contacts/5").to_return(status: 200, body: "[1]")
+
+    expect(client.contacts.find(5)).to eq([1])
+  end
+
+  it "does not retry a POST" do
+    stub_request(:post, "https://api.getgist.com/contacts").to_return(status: 200, body: failure_body)
+
+    expect { client.contacts.create(email: "a@example.com") }.to raise_error(GistAPI::UnprocessableEntityError)
+    expect(a_request(:post, "https://api.getgist.com/contacts")).to have_been_made.once
+  end
+
   it "is a GistAPI::ApiError, so existing rescue clauses catch it" do
     stub_request(:get, "https://api.getgist.com/contacts/5").to_return(status: 200, body: failure_body)
 

@@ -153,10 +153,9 @@ module GistAPI
 
       errors = data["errors"]
       case errors
-      when nil, false then false
       when String then !errors.strip.empty?
       when Array, Hash then !errors.empty?
-      else true
+      else false
       end
     end
 

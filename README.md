@@ -296,7 +296,7 @@ All errors inherit from `GistAPI::Error`.
 | `GistAPI::ServerError` | 5xx | |
 | `GistAPI::ConnectionError` | — | Timeouts, refused connections, DNS and TLS failures; the original exception is available as `cause`. |
 
-Some API failures come back as HTTP 200 with a body like `{"errors": ["Something went wrong. Please try again later."]}`. When a method expects a record (or a list) and gets that instead, it raises `GistAPI::UnprocessableEntityError` with the first error as its message. Methods that return the whole response body (`contacts.batch_status` and the `subscribe` calls) return such a body unchanged.
+Some API failures come back as HTTP 200 with a body like `{"errors": ["Something went wrong. Please try again later."]}`. When a method expects a record (or a list) and gets that instead, it raises `GistAPI::UnprocessableEntityError` whose message is the first error message in the body, or "The API returned errors with HTTP 200" when the body has none. Methods that return the whole response body (`contacts.batch_status` and the `subscribe` calls) return such a body unchanged.
 
 Misuse raises `ArgumentError` (a missing or blank `id`, `find_by` with zero or two identifiers, invalid client options). A 2xx response with invalid JSON raises `GistAPI::ApiError`; an empty 2xx response returns `nil`.
 
