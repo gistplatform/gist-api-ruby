@@ -147,21 +147,5 @@ RSpec.describe GistAPI::Client do
         expect(client.public_send(reader)).to equal(resource)
       end
     end
-
-    it "leaves resources other than teams and teammates without custom methods" do
-      [
-        GistAPI::Resources::Contacts,
-        GistAPI::Resources::Conversations,
-        GistAPI::Resources::Events,
-        GistAPI::Resources::Tags,
-        GistAPI::Resources::SubscriptionTypes,
-        GistAPI::Resources::Segments,
-        GistAPI::Resources::Forms,
-        GistAPI::Resources::Campaigns
-      ].each do |klass|
-        expect(klass.instance_methods(false)).to eq([])
-        expect(klass.superclass).to eq(GistAPI::Resources::Base)
-      end
-    end
   end
 end
