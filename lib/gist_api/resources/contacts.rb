@@ -38,6 +38,28 @@ module GistAPI
         http_get(path("contacts", "batch", require_id!(batch_id, "batch_id")))
       end
 
+      def companies(contact_id)
+        list_at(path("contacts", require_id!(contact_id, "contact_id"), "companies"), nil, "companies")
+      end
+
+      def add_company(contact_id, attrs = nil, **kwargs)
+        http_post(
+          path("contacts", require_id!(contact_id, "contact_id"), "companies"),
+          attributes(attrs, kwargs),
+          envelope: "company"
+        )
+      end
+
+      def remove_company(contact_id, company_id)
+        http_delete(
+          path(
+            "contacts", require_id!(contact_id, "contact_id"),
+            "companies", require_id!(company_id, "company_id")
+          ),
+          envelope: "company"
+        )
+      end
+
       private
 
       def identifier_query!(email:, user_id:)

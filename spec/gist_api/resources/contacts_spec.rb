@@ -285,4 +285,119 @@ RSpec.describe GistAPI::Resources::Contacts do
       end.to raise_error(ArgumentError, "batch_id is required")
     end
   end
+
+  describe "#companies" do
+    it "fetches a contact's companies and returns a List" do
+      stub_request(:get, "https://api.getgist.com/contacts/5/companies").to_return(
+        status: 200,
+        body: JSON.generate(
+          "companies" => [{ "id" => 21, "name" => "Acme" }],
+          "pages" => {}
+        )
+      )
+
+      list = client.contacts.companies(5)
+
+      expect(list).to be_a(GistAPI::List)
+      expect(list.to_a).to eq([{ "id" => 21, "name" => "Acme" }])
+      expect(a_request(:get, "https://api.getgist.com/contacts/5/companies")).to have_been_made.once
+    end
+
+    it "raises ArgumentError for nil, blank and dot path contact_id values" do
+      expect { client.contacts.companies(nil) }.to raise_error(ArgumentError, "contact_id is required")
+      expect { client.contacts.companies("") }.to raise_error(ArgumentError, "contact_id is required")
+      expect { client.contacts.companies(".") }.to raise_error(ArgumentError, "contact_id is invalid")
+    end
+  end
+
+  describe "#add_company" do
+    it "posts the company id and unwraps the company envelope" do
+      stub_request(:post, "https://api.getgist.com/contacts/5/companies").with(
+        body: { "id" => 21 }.to_json
+      ).to_return(
+        status: 201,
+        body: JSON.generate("company" => { "id" => 21, "name" => "Acme" })
+      )
+
+      company = client.contacts.add_company(5, id: 21)
+
+      expect(company).to eq("id" => 21, "name" => "Acme")
+      expect(
+        a_request(:post, "https://api.getgist.com/contacts/5/companies")
+          .with(body: { "id" => 21 }.to_json)
+      ).to have_been_made.once
+    end
+
+    it "posts an external_id attribute" do
+      stub_request(:post, "https://api.getgist.com/contacts/5/companies").with(
+        body: { "external_id" => "ext-1" }.to_json
+      ).to_return(
+        status: 201,
+        body: JSON.generate("company" => { "id" => 21, "external_id" => "ext-1" })
+      )
+
+      company = client.contacts.add_company(5, external_id: "ext-1")
+
+      expect(company).to eq("id" => 21, "external_id" => "ext-1")
+      expect(
+        a_request(:post, "https://api.getgist.com/contacts/5/companies")
+          .with(body: { "external_id" => "ext-1" }.to_json)
+      ).to have_been_made.once
+    end
+
+    it "raises ArgumentError for nil, blank and dot path contact_id values" do
+      expect { client.contacts.add_company(nil, id: 21) }.to raise_error(ArgumentError, "contact_id is required")
+      expect { client.contacts.add_company("", id: 21) }.to raise_error(ArgumentError, "contact_id is required")
+      expect { client.contacts.add_company(".", id: 21) }.to raise_error(ArgumentError, "contact_id is invalid")
+    end
+
+    it "raises GistAPI::UnprocessableEntityError on HTTP 200 with errors" do
+      stub_request(:post, "https://api.getgist.com/contacts/5/companies").to_return(
+        status: 200,
+        body: JSON.generate("errors" => ["x"])
+      )
+
+      expect { client.contacts.add_company(5, id: 21) }.to raise_error(GistAPI::UnprocessableEntityError)
+    end
+  end
+
+  describe "#remove_company" do
+    it "deletes the contact's company link and unwraps the company envelope" do
+      stub_request(:delete, "https://api.getgist.com/contacts/5/companies/21").to_return(
+        status: 200,
+        body: JSON.generate("company" => { "id" => 21, "deleted" => true })
+      )
+
+      result = client.contacts.remove_company(5, 21)
+
+      expect(result).to eq("id" => 21, "deleted" => true)
+      expect(
+        a_request(:delete, "https://api.getgist.com/contacts/5/companies/21")
+      ).to have_been_made.once
+    end
+
+    it "raises ArgumentError for nil, blank and dot path contact_id values" do
+      expect do
+        client.contacts.remove_company(nil, 21)
+      end.to raise_error(ArgumentError, "contact_id is required")
+      expect do
+        client.contacts.remove_company("", 21)
+      end.to raise_error(ArgumentError, "contact_id is required")
+      expect do
+        client.contacts.remove_company(".", 21)
+      end.to raise_error(ArgumentError, "contact_id is invalid")
+    end
+
+    it "raises ArgumentError for nil, blank and dot path company_id values" do
+      expect do
+        client.contacts.remove_company(5, nil)
+      end.to raise_error(ArgumentError, "company_id is required")
+      expect do
+        client.contacts.remove_company(5, "")
+      end.to raise_error(ArgumentError, "company_id is required")
+      expect do
+        client.contacts.remove_company(5, ".")
+      end.to raise_error(ArgumentError, "company_id is invalid")
+    end
+  end
 end
