@@ -59,7 +59,7 @@ module GistAPI
       def parse_json(body)
         return nil unless body.is_a?(String)
 
-        text = body.scrub
+        text = body.dup.force_encoding(Encoding::UTF_8).scrub
         return nil if text.strip.empty?
 
         JSON.parse(text)

@@ -330,6 +330,19 @@ RSpec.describe GistAPI::List do
         end
       end
 
+      ["mailto:x", "evil.com:80/x", "ftp://api.getgist.com/teams"].each do |link|
+        it "raises GistAPI::Error for the non-HTTP link #{link.inspect} without a request" do
+          stub_request(:get, "https://api.getgist.com/teams").to_return(
+            status: 200,
+            body: JSON.generate("teams" => [], "pages" => { "next" => link })
+          )
+          list = client.teams.list
+
+          expect { list.next_page }.to raise_error(GistAPI::Error, /Invalid pagination link/)
+          expect(a_request(:get, "https://api.getgist.com/teams")).to have_been_made.once
+        end
+      end
+
       it "raises GistAPI::Error for an unparseable pagination link" do
         stub_request(:get, "https://api.getgist.com/teams").to_return(
           status: 200,

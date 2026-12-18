@@ -53,12 +53,14 @@ module GistAPI
 
     def get_link(url)
       uri = URI.parse(url)
+      raise Error, "Invalid pagination link: #{url}" unless http_link?(uri)
+
       link_path = strip_base_path(uri.path.to_s)
       link_path = "/" if link_path.empty?
       link_path = "/#{link_path}" unless link_path.start_with?("/")
       link_path = "#{link_path}?#{uri.query}" if uri.query && !uri.query.empty?
       request(:get, link_path)
-    rescue URI::InvalidURIError => e
+    rescue URI::Error => e
       raise Error, "Invalid pagination link: #{e.message}"
     end
 
@@ -92,8 +94,20 @@ module GistAPI
         end
         handle_response(response)
       ensure
-        http.finish if started
+        finish_quietly(http) if started
       end
+    end
+
+    def finish_quietly(http)
+      http.finish if http.started?
+    rescue StandardError
+      nil
+    end
+
+    def http_link?(uri)
+      return false if uri.opaque
+
+      uri.scheme.nil? || %w[http https].include?(uri.scheme.downcase)
     end
 
     def build_request(method, request_uri, body)
@@ -131,7 +145,7 @@ module GistAPI
     def parse_success_body(status, headers, body)
       return nil if body.nil?
 
-      text = body.to_s.scrub
+      text = body.to_s.dup.force_encoding(Encoding::UTF_8).scrub
       return nil if text.strip.empty?
 
       JSON.parse(text)

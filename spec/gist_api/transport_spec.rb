@@ -446,6 +446,25 @@ RSpec.describe GistAPI::Transport do
       expect(pauses).to eq([])
     end
 
+    it "returns valid UTF-8 strings from a binary success body with invalid bytes" do
+      stub_request(:get, "https://api.getgist.com/teams")
+        .to_return(status: 200, body: "{\"teams\":[{\"name\":\"a\xffb\"}]}".b)
+
+      result = transport.request(:get, "/teams")
+
+      expect(result["teams"].first["name"].valid_encoding?).to be(true)
+    end
+
+    it "returns the response when closing the connection fails" do
+      stub_request(:post, "https://api.getgist.com/contacts")
+        .to_return(status: 201, body: JSON.generate("contact" => { "id" => 1 }))
+      allow_any_instance_of(Net::HTTP).to receive(:finish).and_raise(IOError, "closed stream")
+
+      result = transport.request(:post, "/contacts", body: {})
+
+      expect(result).to eq("contact" => { "id" => 1 })
+    end
+
     it "retries OpenSSL::SSL::SSLError during a request on GET" do
       url = "https://api.getgist.com/teams"
       stub_request(:get, url)
@@ -541,7 +560,7 @@ RSpec.describe GistAPI::Transport do
           state[:mutex].synchronize { state[:count] += 1 }
           socket.close
         end
-      rescue IOError, Errno::EBADF
+      rescue IOError, SystemCallError
         nil
       end
       port = server.addr[1]

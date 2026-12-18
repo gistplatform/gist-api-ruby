@@ -141,6 +141,16 @@ RSpec.describe GistAPI::ApiError do
       expect(error.message.valid_encoding?).to be(true)
     end
 
+    it "scrubs invalid UTF-8 in a binary body, as Net::HTTP returns it" do
+      body = "{\"errors\":[{\"code\":\"x\",\"message\":\"bad \xff\"}]}".b
+
+      error = described_class.from_response(status: 422, headers: {}, body: body)
+
+      expect(error.message.encoding).to eq(Encoding::UTF_8)
+      expect(error.message.valid_encoding?).to be(true)
+      expect(error.errors.first["message"].valid_encoding?).to be(true)
+    end
+
     it "scrubs invalid UTF-8 in a string errors field" do
       body = "{\"errors\":\"\xff \"}"
 

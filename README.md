@@ -314,7 +314,8 @@ The client makes up to `max_retries` extra attempts (default `2`; `0` disables r
 
 - **429 on any method** waits until the `X-RateLimit-Reset` timestamp (at most 10 seconds) when it is in the future; without that header, or when the timestamp is in the past, it uses the exponential fallback (1 second, 2 seconds, and so on, capped at 10 seconds).
 - **Connection never established** (open timeout, refused connection, DNS failure) on any method retries with backoff `0.5 s × 2^attempt` plus up to 25% jitter, capped at 10 seconds.
-- **GET only** retries read timeouts, connection resets and `502`, `503` or `504` responses.
+- **GET only** retries failures after the connection is open (read timeouts, connection resets, malformed or truncated responses) and `502`, `503` or `504` responses.
+- **TLS failures while connecting** (for example a certificate that fails verification) are never retried.
 - **POST, PATCH and DELETE are never retried** after the request may have reached the server. `500` and other `4xx` responses are never retried.
 
 After the last attempt the final error is raised (`GistAPI::ApiError` subclass or `GistAPI::ConnectionError`).
