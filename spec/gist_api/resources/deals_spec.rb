@@ -4,6 +4,12 @@ RSpec.describe GistAPI::Resources::Deals do
   let(:client) { GistAPI::Client.new(access_token: "tok") }
 
   describe "#list" do
+    it "rejects external_id, which the API answers with one deal" do
+      expect { client.deals.list(external_id: "ext-1", status: "open") }
+        .to raise_error(ArgumentError, "external_id looks up one record; use deals.find_by")
+      expect(a_request(:get, %r{\Ahttps://api\.getgist\.com/deals})).not_to have_been_made
+    end
+
     it "requests deals with filter params and returns a List" do
       stub_request(
         :get,
@@ -49,6 +55,16 @@ RSpec.describe GistAPI::Resources::Deals do
   end
 
   describe "#find_by" do
+    it "raises NotFoundError when no deal matches" do
+      stub_request(:get, "https://api.getgist.com/deals?external_id=missing").to_return(
+        status: 404,
+        body: JSON.generate("errors" => [{ "code" => "not_found", "message" => "Couldn't find Deal" }])
+      )
+
+      expect { client.deals.find_by(external_id: "missing") }
+        .to raise_error(GistAPI::NotFoundError, "Couldn't find Deal")
+    end
+
     it "fetches a deal by external_id and unwraps the deal envelope" do
       stub_request(:get, "https://api.getgist.com/deals?external_id=ext-1").to_return(
         status: 200,

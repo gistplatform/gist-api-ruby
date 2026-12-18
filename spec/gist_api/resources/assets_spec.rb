@@ -109,6 +109,15 @@ RSpec.describe GistAPI::Resources::Assets do
       )
     end
 
+    it "removes line breaks from content_type so it can't add part headers" do
+      _, captured = capture_upload do
+        client.assets.upload(StringIO.new("x"), filename: "a.png", content_type: "image/png\r\nX-Injected: 1")
+      end
+
+      expect(captured[:body]).to include("Content-Type: image/pngX-Injected: 1\r\n\r\nx\r\n")
+      expect(captured[:body]).not_to include("\r\nX-Injected")
+    end
+
     it "sends the exact binary multipart body with its Content-Type and Content-Length" do
       allow(SecureRandom).to receive(:hex).with(16).and_return("abc")
       io = StringIO.new("\xFF\x00\x01".b)

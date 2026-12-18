@@ -72,6 +72,16 @@ RSpec.describe GistAPI::Resources::Teammates do
       ).to have_been_made.once
     end
 
+    it "raises NotFoundError when no teammate matches" do
+      stub_request(:get, "https://api.getgist.com/teammates?email=missing%40example.com").to_return(
+        status: 404,
+        body: JSON.generate("errors" => [{ "code" => "not_found", "message" => "Couldn't find Teammate" }])
+      )
+
+      expect { teammates.find_by(email: "missing@example.com") }
+        .to raise_error(GistAPI::NotFoundError, "Couldn't find Teammate")
+    end
+
     it "raises ArgumentError for a blank email" do
       [nil, "", "   "].each do |email|
         expect { teammates.find_by(email: email) }

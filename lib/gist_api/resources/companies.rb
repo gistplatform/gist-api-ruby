@@ -4,6 +4,7 @@ module GistAPI
   module Resources
     class Companies < Base
       def list(**params)
+        reject_lookup_params!(params, %w[external_id domain], "companies.find_by")
         list_at("/companies", params, "companies")
       end
 

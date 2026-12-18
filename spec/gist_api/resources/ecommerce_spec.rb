@@ -112,15 +112,33 @@ RSpec.describe GistAPI::Resources::EcommerceCustomers do
     it "fetches a customer and unwraps the ecommerce_customer envelope" do
       stub_request(:get, "https://api.getgist.com/ecommerce/stores/1/customers/2").to_return(
         status: 200,
-        body: JSON.generate("ecommerce_customer" => { "id" => 2, "email" => "a@example.com" })
+        body: JSON.generate("ecommerce_customer" => { "id" => 2, "email_address" => "a@example.com" })
       )
 
       customer = customers.find(1, 2)
 
-      expect(customer).to eq("id" => 2, "email" => "a@example.com")
+      expect(customer).to eq("id" => 2, "email_address" => "a@example.com")
       expect(
         a_request(:get, "https://api.getgist.com/ecommerce/stores/1/customers/2")
       ).to have_been_made.once
+    end
+
+    it "percent-encodes a dot in an id so the API doesn't read the rest as a format" do
+      # WebMock normalises %2E to ".", so check the path Net::HTTP is given.
+      paths = []
+      allow(Net::HTTP::Get).to receive(:new).and_wrap_original do |original, request_uri, *rest|
+        paths << request_uri
+        original.call(request_uri, *rest)
+      end
+      stub_request(:get, "https://api.getgist.com/ecommerce/stores/1/customers/a.b%40shop.com").to_return(
+        status: 200,
+        body: JSON.generate("ecommerce_customer" => { "customer_id" => "a.b@shop.com" })
+      )
+
+      customer = customers.find(1, "a.b@shop.com")
+
+      expect(customer).to eq("customer_id" => "a.b@shop.com")
+      expect(paths).to eq(["/ecommerce/stores/1/customers/a%2Eb%40shop%2Ecom"])
     end
 
     it "raises ArgumentError for a nil or dot store_id" do
@@ -161,27 +179,27 @@ RSpec.describe GistAPI::Resources::EcommerceCustomers do
   describe "#create" do
     it "posts attributes and unwraps the ecommerce_customer envelope" do
       stub_request(:post, "https://api.getgist.com/ecommerce/stores/1/customers").with(
-        body: JSON.generate("email" => "a@example.com")
+        body: JSON.generate("email_address" => "a@example.com")
       ).to_return(
         status: 201,
-        body: JSON.generate("ecommerce_customer" => { "id" => 2, "email" => "a@example.com" })
+        body: JSON.generate("ecommerce_customer" => { "id" => 2, "email_address" => "a@example.com" })
       )
 
-      customer = customers.create(1, email: "a@example.com")
+      customer = customers.create(1, email_address: "a@example.com")
 
-      expect(customer).to eq("id" => 2, "email" => "a@example.com")
+      expect(customer).to eq("id" => 2, "email_address" => "a@example.com")
       expect(
         a_request(:post, "https://api.getgist.com/ecommerce/stores/1/customers")
-          .with(body: JSON.generate("email" => "a@example.com"))
+          .with(body: JSON.generate("email_address" => "a@example.com"))
       ).to have_been_made.once
     end
 
     it "raises ArgumentError for a nil or dot store_id" do
       expect do
-        customers.create(nil, email: "a@example.com")
+        customers.create(nil, email_address: "a@example.com")
       end.to raise_error(ArgumentError, "store_id is required")
       expect do
-        customers.create(".", email: "a@example.com")
+        customers.create(".", email_address: "a@example.com")
       end.to raise_error(ArgumentError, "store_id is invalid")
     end
 
@@ -191,7 +209,7 @@ RSpec.describe GistAPI::Resources::EcommerceCustomers do
         body: JSON.generate("errors" => ["x"])
       )
 
-      expect { customers.create(1, email: "a@example.com") }
+      expect { customers.create(1, email_address: "a@example.com") }
         .to raise_error(GistAPI::UnprocessableEntityError)
     end
   end
@@ -199,29 +217,29 @@ RSpec.describe GistAPI::Resources::EcommerceCustomers do
   describe "#update" do
     it "patches attributes and unwraps the ecommerce_customer envelope" do
       stub_request(:patch, "https://api.getgist.com/ecommerce/stores/1/customers/2").with(
-        body: JSON.generate("email" => "b@example.com")
+        body: JSON.generate("email_address" => "b@example.com")
       ).to_return(
         status: 200,
-        body: JSON.generate("ecommerce_customer" => { "id" => 2, "email" => "b@example.com" })
+        body: JSON.generate("ecommerce_customer" => { "id" => 2, "email_address" => "b@example.com" })
       )
 
-      customer = customers.update(1, 2, email: "b@example.com")
+      customer = customers.update(1, 2, email_address: "b@example.com")
 
-      expect(customer).to eq("id" => 2, "email" => "b@example.com")
+      expect(customer).to eq("id" => 2, "email_address" => "b@example.com")
       expect(
         a_request(:patch, "https://api.getgist.com/ecommerce/stores/1/customers/2")
-          .with(body: JSON.generate("email" => "b@example.com"))
+          .with(body: JSON.generate("email_address" => "b@example.com"))
       ).to have_been_made.once
     end
 
     it "raises ArgumentError for a nil or dot store_id or id" do
-      expect { customers.update(nil, 2, email: "b@example.com") }
+      expect { customers.update(nil, 2, email_address: "b@example.com") }
         .to raise_error(ArgumentError, "store_id is required")
-      expect { customers.update(".", 2, email: "b@example.com") }
+      expect { customers.update(".", 2, email_address: "b@example.com") }
         .to raise_error(ArgumentError, "store_id is invalid")
-      expect { customers.update(1, nil, email: "b@example.com") }
+      expect { customers.update(1, nil, email_address: "b@example.com") }
         .to raise_error(ArgumentError, "id is required")
-      expect { customers.update(1, ".", email: "b@example.com") }
+      expect { customers.update(1, ".", email_address: "b@example.com") }
         .to raise_error(ArgumentError, "id is invalid")
     end
   end
@@ -320,12 +338,12 @@ RSpec.describe GistAPI::Resources::EcommerceProducts do
     it "fetches a product and unwraps the ecommerce_product envelope" do
       stub_request(:get, "https://api.getgist.com/ecommerce/stores/1/products/3").to_return(
         status: 200,
-        body: JSON.generate("ecommerce_product" => { "id" => 3, "name" => "Widget" })
+        body: JSON.generate("ecommerce_product" => { "id" => 3, "title" => "Widget" })
       )
 
       product = products.find(1, 3)
 
-      expect(product).to eq("id" => 3, "name" => "Widget")
+      expect(product).to eq("id" => 3, "title" => "Widget")
       expect(
         a_request(:get, "https://api.getgist.com/ecommerce/stores/1/products/3")
       ).to have_been_made.once
@@ -354,24 +372,24 @@ RSpec.describe GistAPI::Resources::EcommerceProducts do
   describe "#create" do
     it "posts attributes and unwraps the ecommerce_product envelope" do
       stub_request(:post, "https://api.getgist.com/ecommerce/stores/1/products").with(
-        body: JSON.generate("name" => "Widget")
+        body: JSON.generate("title" => "Widget")
       ).to_return(
         status: 201,
-        body: JSON.generate("ecommerce_product" => { "id" => 3, "name" => "Widget" })
+        body: JSON.generate("ecommerce_product" => { "id" => 3, "title" => "Widget" })
       )
 
-      product = products.create(1, name: "Widget")
+      product = products.create(1, title: "Widget")
 
-      expect(product).to eq("id" => 3, "name" => "Widget")
+      expect(product).to eq("id" => 3, "title" => "Widget")
       expect(
         a_request(:post, "https://api.getgist.com/ecommerce/stores/1/products")
-          .with(body: JSON.generate("name" => "Widget"))
+          .with(body: JSON.generate("title" => "Widget"))
       ).to have_been_made.once
     end
 
     it "raises ArgumentError for a nil or dot store_id" do
-      expect { products.create(nil, name: "Widget") }.to raise_error(ArgumentError, "store_id is required")
-      expect { products.create(".", name: "Widget") }.to raise_error(ArgumentError, "store_id is invalid")
+      expect { products.create(nil, title: "Widget") }.to raise_error(ArgumentError, "store_id is required")
+      expect { products.create(".", title: "Widget") }.to raise_error(ArgumentError, "store_id is invalid")
     end
 
     it "raises GistAPI::UnprocessableEntityError on a 200 errors body" do
@@ -380,36 +398,36 @@ RSpec.describe GistAPI::Resources::EcommerceProducts do
         body: JSON.generate("errors" => ["x"])
       )
 
-      expect { products.create(1, name: "Widget") }.to raise_error(GistAPI::UnprocessableEntityError)
+      expect { products.create(1, title: "Widget") }.to raise_error(GistAPI::UnprocessableEntityError)
     end
   end
 
   describe "#update" do
     it "patches attributes and unwraps the ecommerce_product envelope" do
       stub_request(:patch, "https://api.getgist.com/ecommerce/stores/1/products/3").with(
-        body: JSON.generate("name" => "Gadget")
+        body: JSON.generate("title" => "Gadget")
       ).to_return(
         status: 200,
-        body: JSON.generate("ecommerce_product" => { "id" => 3, "name" => "Gadget" })
+        body: JSON.generate("ecommerce_product" => { "id" => 3, "title" => "Gadget" })
       )
 
-      product = products.update(1, 3, name: "Gadget")
+      product = products.update(1, 3, title: "Gadget")
 
-      expect(product).to eq("id" => 3, "name" => "Gadget")
+      expect(product).to eq("id" => 3, "title" => "Gadget")
       expect(
         a_request(:patch, "https://api.getgist.com/ecommerce/stores/1/products/3")
-          .with(body: JSON.generate("name" => "Gadget"))
+          .with(body: JSON.generate("title" => "Gadget"))
       ).to have_been_made.once
     end
 
     it "raises ArgumentError for a nil or dot store_id or id" do
-      expect { products.update(nil, 3, name: "Gadget") }
+      expect { products.update(nil, 3, title: "Gadget") }
         .to raise_error(ArgumentError, "store_id is required")
-      expect { products.update(".", 3, name: "Gadget") }
+      expect { products.update(".", 3, title: "Gadget") }
         .to raise_error(ArgumentError, "store_id is invalid")
-      expect { products.update(1, nil, name: "Gadget") }
+      expect { products.update(1, nil, title: "Gadget") }
         .to raise_error(ArgumentError, "id is required")
-      expect { products.update(1, ".", name: "Gadget") }
+      expect { products.update(1, ".", title: "Gadget") }
         .to raise_error(ArgumentError, "id is invalid")
     end
   end

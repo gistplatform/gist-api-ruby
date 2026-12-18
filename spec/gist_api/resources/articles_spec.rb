@@ -50,18 +50,18 @@ RSpec.describe GistAPI::Resources::Articles do
   describe "#create" do
     it "posts keyword attributes and unwraps the article envelope" do
       stub_request(:post, "https://api.getgist.com/articles").with(
-        body: { "title" => "How to" }.to_json
+        body: { "translations" => { "en" => { "title" => "How to" } } }.to_json
       ).to_return(
         status: 201,
         body: JSON.generate("article" => { "id" => 1, "title" => "How to" })
       )
 
-      article = client.articles.create(title: "How to")
+      article = client.articles.create(translations: { "en" => { "title" => "How to" } })
 
       expect(article).to eq("id" => 1, "title" => "How to")
       expect(
         a_request(:post, "https://api.getgist.com/articles")
-          .with(body: { "title" => "How to" }.to_json)
+          .with(body: { "translations" => { "en" => { "title" => "How to" } } }.to_json)
       ).to have_been_made.once
     end
 
@@ -72,7 +72,7 @@ RSpec.describe GistAPI::Resources::Articles do
       )
 
       expect do
-        client.articles.create(title: "How to")
+        client.articles.create(translations: { "en" => { "title" => "How to" } })
       end.to raise_error(GistAPI::UnprocessableEntityError, "x")
     end
   end

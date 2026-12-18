@@ -4,6 +4,14 @@ RSpec.describe GistAPI::Resources::Companies do
   let(:client) { GistAPI::Client.new(access_token: "tok") }
 
   describe "#list" do
+    it "rejects external_id and domain, which the API answers with one company" do
+      expect { client.companies.list(external_id: "ext-1") }
+        .to raise_error(ArgumentError, "external_id looks up one record; use companies.find_by")
+      expect { client.companies.list(domain: "acme.com", page: 2) }
+        .to raise_error(ArgumentError, "domain looks up one record; use companies.find_by")
+      expect(a_request(:get, %r{\Ahttps://api\.getgist\.com/companies})).not_to have_been_made
+    end
+
     it "requests companies with query params and returns a List" do
       stub_request(:get, "https://api.getgist.com/companies?page=2&per_page=10").to_return(
         status: 200,
@@ -46,6 +54,16 @@ RSpec.describe GistAPI::Resources::Companies do
   end
 
   describe "#find_by" do
+    it "raises NotFoundError when no company matches" do
+      stub_request(:get, "https://api.getgist.com/companies?external_id=missing").to_return(
+        status: 404,
+        body: JSON.generate("errors" => [{ "code" => "not_found", "message" => "Couldn't find Company" }])
+      )
+
+      expect { client.companies.find_by(external_id: "missing") }
+        .to raise_error(GistAPI::NotFoundError, "Couldn't find Company")
+    end
+
     it "finds a company by external_id" do
       stub_request(:get, "https://api.getgist.com/companies?external_id=ext-1").to_return(
         status: 200,

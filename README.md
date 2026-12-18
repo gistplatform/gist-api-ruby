@@ -282,10 +282,12 @@ client.teammates.find(9539)
 client.teammates.find_by(email: "agent@example.com")
 ```
 
+When no active teammate matches, `find` and `find_by` currently raise `GistAPI::ServerError` (the API answers `500` instead of `404`) until the API is fixed.
+
 ## Companies
 
 ```ruby
-# List companies
+# List companies (external_id and domain aren't filters: use find_by)
 client.companies.list(page: 1, per_page: 20)
 
 # Find by id, external_id or domain
@@ -351,7 +353,7 @@ client.stages.delete(3, 11)
 ## Deals
 
 ```ruby
-# List deals
+# List deals (external_id isn't a filter: use find_by)
 client.deals.list(pipeline_id: 3, status: "open")
 
 # Find by id or external_id
@@ -386,7 +388,7 @@ client.articles.update(
   "how-to-reset",
   translations: { en: { title: "Refund policy", html_text: "<p>…</p>", status: "published", author_id: 9 } }
 )
-client.articles.delete("how-to-reset") # => {"message"=>…}
+client.articles.delete("how-to-reset") # removes every translation; => {"message"=>…}
 
 # Collections
 client.collections.list
@@ -397,7 +399,10 @@ client.collections.update("getting-started", translations: { en: { name: "Gettin
 client.collections.delete("getting-started") # => {"message"=>…}
 ```
 
-The API's page links for `articles.search` and for `articles.list(collection_id: …)` currently drop `search_text` and `collection_id`, so `next_page` on those lists returns unfiltered results. Pass `page:` yourself until the API is fixed.
+Until the API is fixed:
+- `articles.list` without `status` returns only drafts; pass `status: "published"` for published articles.
+- `articles.list(collection_id: …)` raises `GistAPI::ServerError` (`500`).
+- The page links of `articles.search` drop `search_text`, so `next_page` returns unfiltered results. Pass `page:` yourself.
 
 ## Assets
 

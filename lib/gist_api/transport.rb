@@ -35,7 +35,7 @@ module GistAPI
       body << "--#{boundary}\r\n".b
       body << "Content-Disposition: form-data; name=\"#{multipart[:field]}\"; " \
               "filename=\"#{filename}\"\r\n".b
-      body << "Content-Type: #{multipart[:content_type]}\r\n\r\n".b
+      body << "Content-Type: #{multipart[:content_type].to_s.delete("\r\n")}\r\n\r\n".b
       body << multipart[:data].to_s.b
       body << "\r\n--#{boundary}--\r\n".b
       body

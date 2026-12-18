@@ -47,18 +47,18 @@ RSpec.describe GistAPI::Resources::Collections do
   describe "#create" do
     it "posts keyword attributes and unwraps the collection envelope" do
       stub_request(:post, "https://api.getgist.com/collections").with(
-        body: { "name" => "Getting started" }.to_json
+        body: { "translations" => { "en" => { "name" => "Getting started" } } }.to_json
       ).to_return(
         status: 201,
         body: JSON.generate("collection" => { "id" => 1, "name" => "Getting started" })
       )
 
-      collection = client.collections.create(name: "Getting started")
+      collection = client.collections.create(translations: { "en" => { "name" => "Getting started" } })
 
       expect(collection).to eq("id" => 1, "name" => "Getting started")
       expect(
         a_request(:post, "https://api.getgist.com/collections")
-          .with(body: { "name" => "Getting started" }.to_json)
+          .with(body: { "translations" => { "en" => { "name" => "Getting started" } } }.to_json)
       ).to have_been_made.once
     end
 
@@ -69,7 +69,7 @@ RSpec.describe GistAPI::Resources::Collections do
       )
 
       expect do
-        client.collections.create(name: "Getting started")
+        client.collections.create(translations: { "en" => { "name" => "Getting started" } })
       end.to raise_error(GistAPI::UnprocessableEntityError, "x")
     end
   end

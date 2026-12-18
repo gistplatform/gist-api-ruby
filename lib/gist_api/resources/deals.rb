@@ -4,6 +4,7 @@ module GistAPI
   module Resources
     class Deals < Base
       def list(**params)
+        reject_lookup_params!(params, %w[external_id], "deals.find_by")
         list_at("/deals", params, "deals")
       end
 

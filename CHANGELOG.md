@@ -14,6 +14,10 @@
 - Ecommerce: `ecommerce.stores`, `customers`, `orders`, `products`, `variants`, `categories` and `carts`.
 - `conversations.search` with paging, `campaigns.unsubscribe`, `teammates.find_by(email:)` and `client.token_info`.
 
+### Fixed
+
+- Ids that contain a dot are sent percent-encoded. The API read everything from the first dot as a format, so an id such as `"a.b"` reached it as `"a"` and could match a different record.
+
 ## 1.0.1 (unreleased)
 
 ### Fixed
