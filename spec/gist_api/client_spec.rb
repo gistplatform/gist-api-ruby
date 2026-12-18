@@ -165,4 +165,43 @@ RSpec.describe GistAPI::Client do
       end
     end
   end
+
+  describe "resource readers" do
+    it "exposes every resource" do
+      expected = {
+        companies: GistAPI::Resources::Companies,
+        company_properties: GistAPI::Resources::CompanyProperties,
+        contact_notes: GistAPI::Resources::Notes,
+        company_notes: GistAPI::Resources::Notes,
+        pipelines: GistAPI::Resources::Pipelines,
+        stages: GistAPI::Resources::Stages,
+        deals: GistAPI::Resources::Deals,
+        articles: GistAPI::Resources::Articles,
+        collections: GistAPI::Resources::Collections,
+        assets: GistAPI::Resources::Assets,
+        news_centers: GistAPI::Resources::NewsCenters,
+        news_items: GistAPI::Resources::NewsItems,
+        ecommerce: GistAPI::Resources::Ecommerce
+      }
+      expected.each do |reader, klass|
+        expect(client.public_send(reader)).to be_instance_of(klass)
+      end
+    end
+
+    it "exposes the seven ecommerce resources under client.ecommerce" do
+      expected = {
+        stores: GistAPI::Resources::EcommerceStores,
+        customers: GistAPI::Resources::EcommerceCustomers,
+        orders: GistAPI::Resources::EcommerceOrders,
+        products: GistAPI::Resources::EcommerceProducts,
+        variants: GistAPI::Resources::EcommerceVariants,
+        categories: GistAPI::Resources::EcommerceCategories,
+        carts: GistAPI::Resources::EcommerceCarts
+      }
+      expected.each do |reader, klass|
+        expect(client.ecommerce.public_send(reader)).to be_instance_of(klass)
+      end
+      expect(client.ecommerce.inspect).to eq("#<GistAPI::Resources::Ecommerce>")
+    end
+  end
 end

@@ -47,6 +47,12 @@ module GistAPI
         value
       end
 
+      def require_present!(name, value)
+        raise ArgumentError, "#{name} must not be blank" if value.nil? || value.to_s.strip.empty?
+
+        value
+      end
+
       def attributes(hash, kwargs)
         raise ArgumentError, "attributes must be a Hash" unless hash.nil? || hash.is_a?(Hash)
 

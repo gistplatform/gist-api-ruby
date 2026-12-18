@@ -14,7 +14,20 @@ module GistAPI
                 :forms,
                 :campaigns,
                 :teams,
-                :teammates
+                :teammates,
+                :companies,
+                :company_properties,
+                :contact_notes,
+                :company_notes,
+                :pipelines,
+                :stages,
+                :deals,
+                :articles,
+                :collections,
+                :assets,
+                :news_centers,
+                :news_items,
+                :ecommerce
 
     def initialize(access_token:, base_url: DEFAULT_BASE_URL, open_timeout: 5, read_timeout: 30, max_retries: 2)
       token = normalize_token(access_token)
@@ -44,6 +57,27 @@ module GistAPI
       @campaigns = Resources::Campaigns.new(@transport)
       @teams = Resources::Teams.new(@transport)
       @teammates = Resources::Teammates.new(@transport)
+      build_crm_resources
+      build_content_resources
+      @ecommerce = Resources::Ecommerce.new(@transport)
+    end
+
+    def build_crm_resources
+      @companies = Resources::Companies.new(@transport)
+      @company_properties = Resources::CompanyProperties.new(@transport)
+      @contact_notes = Resources::Notes.new(@transport, "contacts")
+      @company_notes = Resources::Notes.new(@transport, "companies")
+      @pipelines = Resources::Pipelines.new(@transport)
+      @stages = Resources::Stages.new(@transport)
+      @deals = Resources::Deals.new(@transport)
+    end
+
+    def build_content_resources
+      @articles = Resources::Articles.new(@transport)
+      @collections = Resources::Collections.new(@transport)
+      @assets = Resources::Assets.new(@transport)
+      @news_centers = Resources::NewsCenters.new(@transport)
+      @news_items = Resources::NewsItems.new(@transport)
     end
 
     def normalize_token(access_token)
