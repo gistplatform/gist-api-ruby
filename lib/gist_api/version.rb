@@ -1,5 +1,5 @@
 # frozen_string_literal: true
 
-module Gist
-  VERSION = "0.2.0"
+module GistAPI
+  VERSION = "1.0.0"
 end
