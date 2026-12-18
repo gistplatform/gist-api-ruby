@@ -104,7 +104,7 @@ RSpec.describe GistAPI::Resources::Teams do
         body: JSON.generate("contact" => { "id" => 9 })
       )
 
-      result = base.send(:post, "/contacts", { name: "Ada" }, envelope: "contact")
+      result = base.send(:http_post, "/contacts", { name: "Ada" }, envelope: "contact")
 
       expect(result).to eq("id" => 9)
       expect(
@@ -119,7 +119,7 @@ RSpec.describe GistAPI::Resources::Teams do
         body: JSON.generate("contact" => { "id" => 9, "name" => "Grace" })
       )
 
-      result = base.send(:patch, "/contacts/9", { name: "Grace" }, envelope: "contact")
+      result = base.send(:http_patch, "/contacts/9", { name: "Grace" }, envelope: "contact")
 
       expect(result).to eq("id" => 9, "name" => "Grace")
       expect(
@@ -135,7 +135,7 @@ RSpec.describe GistAPI::Resources::Teams do
       )
 
       result = base.send(
-        :delete,
+        :http_delete,
         "/contacts",
         query: { force: true, skip: nil },
         body: { ids: [9] },
