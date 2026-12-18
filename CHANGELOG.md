@@ -1,6 +1,13 @@
 # Changelog
 
-## 1.0.0 (unreleased)
+## 1.0.1 (unreleased)
+
+### Fixed
+
+- A call that gets HTTP 200 with an `errors` list instead of the record raises `GistAPI::UnprocessableEntityError` (status 200) instead of returning the error body. The public API sends some failures this way, for example when `contacts.create` or `conversations.tag` fails on the server.
+- An error whose `errors` list holds plain strings uses the first one as its message.
+
+## 1.0.0 (2026-12-18)
 
 ### Fixed
 

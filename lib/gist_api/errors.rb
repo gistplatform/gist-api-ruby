@@ -23,6 +23,23 @@ module GistAPI
       )
     end
 
+    # A 2xx response whose body carries an `errors` list instead of the expected key.
+    # The public API sends some failures with HTTP 200, so these raise like a 422.
+    def self.from_error_body(status:, headers:, body:)
+      data = parse_json(body)
+      errors, code, message = extract_error_details(data)
+      message = "The API returned errors with HTTP #{status}" if blank_message?(message)
+
+      UnprocessableEntityError.new(
+        message,
+        status: status,
+        headers: headers,
+        body: body,
+        errors: errors,
+        code: code
+      )
+    end
+
     def initialize(message = nil, status: nil, headers: {}, body: nil, errors: [], code: nil)
       @status = status
       @headers = normalize_headers(headers)
@@ -80,7 +97,9 @@ module GistAPI
         if raw_errors.is_a?(Array)
           errors = raw_errors.grep(Hash)
           first = errors.first
-          first ? [errors, scrub_string(first["code"]), scrub_string(first["message"])] : [errors, nil, nil]
+          return [errors, scrub_string(first["code"]), scrub_string(first["message"])] if first
+
+          [errors, nil, first_string(raw_errors)]
         elsif raw_errors.is_a?(String) && non_empty_string?(raw_errors)
           [[], nil, scrub_string(raw_errors)]
         else
@@ -96,6 +115,11 @@ module GistAPI
         else
           message
         end
+      end
+
+      def first_string(values)
+        text = values.find { |value| non_empty_string?(value) }
+        text && scrub_string(text)
       end
 
       def blank_message?(message)

@@ -29,12 +29,15 @@ module GistAPI
       @max_retries = max_retries
     end
 
-    def request(method, path, query: nil, body: nil)
+    # expect: the key a successful body must have. A 2xx body without it that has
+    # a non-empty "errors" raises UnprocessableEntityError (the API sends some
+    # failures with HTTP 200).
+    def request(method, path, query: nil, body: nil, expect: nil)
       full_path = build_path(path, query)
       request_uri = "#{@base_path}#{full_path}"
       attempt = 0
       begin
-        perform_request(method, request_uri, body)
+        perform_request(method, request_uri, body, expect)
       rescue ApiError => e
         raise unless retryable_api_error?(method, e) && attempt < @max_retries
 
@@ -51,7 +54,7 @@ module GistAPI
       end
     end
 
-    def get_link(url)
+    def get_link(url, expect: nil)
       uri = URI.parse(url)
       raise Error, "Invalid pagination link: #{url}" unless http_link?(uri)
 
@@ -59,7 +62,7 @@ module GistAPI
       link_path = "/" if link_path.empty?
       link_path = "/#{link_path}" unless link_path.start_with?("/")
       link_path = "#{link_path}?#{uri.query}" if uri.query && !uri.query.empty?
-      request(:get, link_path)
+      request(:get, link_path, expect: expect)
     rescue URI::Error => e
       raise Error, "Invalid pagination link: #{e.message}"
     end
@@ -70,7 +73,7 @@ module GistAPI
 
     private
 
-    def perform_request(method, request_uri, body)
+    def perform_request(method, request_uri, body, expect)
       http = Net::HTTP.new(@base_hostname, @base_port)
       http.use_ssl = @base_scheme == "https"
       http.open_timeout = @open_timeout
@@ -92,7 +95,7 @@ module GistAPI
         rescue StandardError => e
           raise PhaseError.new(e, :request)
         end
-        handle_response(response)
+        handle_response(response, expect)
       ensure
         finish_quietly(http) if started
       end
@@ -133,13 +136,28 @@ module GistAPI
       end
     end
 
-    def handle_response(response)
+    def handle_response(response, expect)
       status = response.code.to_i
       headers = response_headers(response)
       raw_body = response.body
       raise ApiError.from_response(status: status, headers: headers, body: raw_body) unless status.between?(200, 299)
 
-      parse_success_body(status, headers, raw_body)
+      data = parse_success_body(status, headers, raw_body)
+      raise ApiError.from_error_body(status: status, headers: headers, body: raw_body) if error_body?(data, expect)
+
+      data
+    end
+
+    def error_body?(data, expect)
+      return false if expect.nil? || !data.is_a?(Hash) || data.key?(expect)
+
+      errors = data["errors"]
+      case errors
+      when nil, false then false
+      when String then !errors.strip.empty?
+      when Array, Hash then !errors.empty?
+      else true
+      end
     end
 
     def parse_success_body(status, headers, body)
