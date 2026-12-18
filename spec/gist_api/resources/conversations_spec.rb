@@ -353,17 +353,17 @@ RSpec.describe GistAPI::Resources::Conversations do
   end
 
   describe "#tag" do
-    it "posts tags to the conversation and returns the whole body" do
+    it "posts tags to the conversation and returns the conversation" do
       stub_request(:post, "https://api.getgist.com/conversations/5/tags").with(
         body: { "tags" => ["billing"] }.to_json
       ).to_return(
         status: 200,
-        body: JSON.generate("tags" => [{ "id" => 1, "name" => "billing" }])
+        body: JSON.generate("conversation" => { "id" => 5, "tags" => [{ "id" => 1, "name" => "billing" }] })
       )
 
       result = client.conversations.tag(5, tags: ["billing"])
 
-      expect(result).to eq("tags" => [{ "id" => 1, "name" => "billing" }])
+      expect(result).to eq("id" => 5, "tags" => [{ "id" => 1, "name" => "billing" }])
       expect(
         a_request(:post, "https://api.getgist.com/conversations/5/tags")
           .with(body: { "tags" => ["billing"] }.to_json)
@@ -372,17 +372,17 @@ RSpec.describe GistAPI::Resources::Conversations do
   end
 
   describe "#untag" do
-    it "deletes tags with a JSON body and returns the whole body" do
+    it "deletes tags with a JSON body and returns the conversation" do
       stub_request(:delete, "https://api.getgist.com/conversations/5/tags").with(
         body: '{"message_id":1,"tag_id":2}'
       ).to_return(
         status: 200,
-        body: JSON.generate("tags" => [])
+        body: JSON.generate("conversation" => { "id" => 5, "tags" => [] })
       )
 
       result = client.conversations.untag(5, message_id: 1, tag_id: 2)
 
-      expect(result).to eq("tags" => [])
+      expect(result).to eq("id" => 5, "tags" => [])
       expect(
         a_request(:delete, "https://api.getgist.com/conversations/5/tags")
           .with(body: '{"message_id":1,"tag_id":2}')

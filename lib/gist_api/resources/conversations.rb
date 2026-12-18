@@ -65,11 +65,15 @@ module GistAPI
       end
 
       def tag(id, attrs = nil, **kwargs)
-        http_post(path("conversations", require_id!(id), "tags"), attributes(attrs, kwargs))
+        http_post(path("conversations", require_id!(id), "tags"), attributes(attrs, kwargs), envelope: "conversation")
       end
 
       def untag(id, attrs = nil, **kwargs)
-        http_delete(path("conversations", require_id!(id), "tags"), body: attributes(attrs, kwargs))
+        http_delete(
+          path("conversations", require_id!(id), "tags"),
+          body: attributes(attrs, kwargs),
+          envelope: "conversation"
+        )
       end
     end
   end

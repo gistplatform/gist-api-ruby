@@ -15,6 +15,7 @@ class Smoke
     @conversation_id = nil
     @message_id = nil
     @smoke_tag_id = nil
+    @conversation_tag_id = nil
   end
 
   def run
@@ -123,19 +124,21 @@ class Smoke
 
   def check_conversation_messages
     step("conversations.messages") do
-      records = @client.conversations.messages(conversation_id!).to_a
+      records = @client.conversations.messages(conversation_id!, with_notes: true).to_a
       raise "expected at least 3 messages, got #{records.size}" if records.size < 3
 
       @message_id = records.first["id"]
     end
     step("conversations.tag") do
-      @client.conversations.tag(conversation_id!, message_id: message_id!, tags: "gist-api-smoke")
+      conversation = @client.conversations.tag(conversation_id!, message_id: message_id!, tags: "gist-api-smoke")
+      tag = Array(conversation["tags"]).find { |record| record["name"] == "gist-api-smoke" }
+      raise "tag gist-api-smoke is missing from the conversation" if tag.nil?
+
+      @conversation_tag_id = tag["id"]
     end
     step("conversations.untag") do
-      tag = @client.tags.list.to_a.find { |record| record["name"] == "gist-api-smoke" }
-      raise "tag gist-api-smoke was not found in tags.list" if tag.nil?
-
-      @client.conversations.untag(conversation_id!, message_id: message_id!, tag_id: tag["id"])
+      tag_id = need!(@conversation_tag_id, "the conversation was not tagged")
+      @client.conversations.untag(conversation_id!, message_id: message_id!, tag_id: tag_id)
     end
   end
 
@@ -161,7 +164,13 @@ class Smoke
     deleted = step("contacts.delete") { @client.contacts.delete(need!(@contact_id, "contact was not created")) }
     return skip("contacts.find after delete", "contacts.delete did not succeed") unless deleted
 
-    expect_error("contacts.find after delete", GistAPI::NotFoundError) { @client.contacts.find(@contact_id) }
+    # The API deletes contacts in a background job, so poll for the 404.
+    expect_error("contacts.find after delete", GistAPI::NotFoundError) do
+      10.times do
+        @client.contacts.find(@contact_id)
+        sleep 2
+      end
+    end
   end
 
   def check_errors

@@ -83,6 +83,7 @@ client.contacts.create(id: 42, name: "Ada Byron")
 client.contacts.create(user_id: "user-123", email: "ada@example.com")
 
 # Delete by id, email or user_id
+# Deletes run in the background: find can still return the contact for a few seconds
 client.contacts.delete(42)
 client.contacts.delete_by(email: "ada@example.com")
 client.contacts.delete_by(user_id: "user-123")
@@ -118,6 +119,7 @@ client.conversations.update(id, state: "open", teammate_id: 9)
 
 # Messages and replies (message_type "reply" or "note")
 client.conversations.messages(id, per_page: 50)
+client.conversations.messages(id, with_notes: true) # include notes
 client.conversations.reply(
   id,
   message_type: "reply",
@@ -143,6 +145,8 @@ client.conversations.teammate_counts
 
 # Tag and untag a message
 client.conversations.tag(id, message_id: 500, tags: "vip, trial")
+# Conversation tags are separate from contact tags: take tag_id from the
+# conversation's "tags", not from tags.list
 client.conversations.untag(id, message_id: 500, tag_id: 12)
 ```
 

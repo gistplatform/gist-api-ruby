@@ -27,6 +27,8 @@ Metrics/AbcSize:
 
 Metrics/ClassLength:
   Max: 200
+  Exclude:
+    - "script/**/*"
 
 Metrics/CyclomaticComplexity:
   Max: 12
