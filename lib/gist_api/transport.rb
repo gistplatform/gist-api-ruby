@@ -56,6 +56,7 @@ module GistAPI
       end
     end
   end
+  private_constant :RequestSupport
 
   # @api private
   class Transport
