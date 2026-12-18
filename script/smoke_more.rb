@@ -216,8 +216,9 @@ module SmokeMore
   def check_ecommerce_customer(store_id)
     customers = @client.ecommerce.customers
     customer_id = "smoke-#{@stamp}"
+    email = "gist-api-smoke-shop+#{@stamp}@mailinator.com"
     step("ecommerce.customers.create") do
-      customers.create(store_id, customer_id: customer_id, email_address: @email, first_name: "Smoke")
+      customers.create(store_id, customer_id: customer_id, email_address: email, first_name: "Smoke")
     end
     step("ecommerce.customers.find") { customers.find(store_id, customer_id) }
     step("ecommerce.customers.update") { customers.update(store_id, customer_id, last_name: "Test") }
