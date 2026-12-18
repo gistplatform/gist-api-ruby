@@ -50,6 +50,8 @@ module GistAPI
       end
     end
 
+    private_constant :EcommercePaths
+
     class EcommerceStores < Base
       include EcommercePaths
 
