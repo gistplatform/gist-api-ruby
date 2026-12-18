@@ -61,7 +61,19 @@ Invalid options (blank or malformed token, non-HTTP base URL or one with credent
 
 Use an API key from the Gist dashboard: [Settings → API key](https://app.getgist.com/projects/_/settings/api-key). API keys work on every endpoint.
 
-OAuth access tokens also work, but the API does not grant OAuth scopes for `events.track`, subscription types, segments, forms or campaigns; calls to those resources with an OAuth token return `401` (`GistAPI::AuthenticationError`).
+OAuth access tokens work only on the resources an app's scopes cover; elsewhere the API returns `401` (`GistAPI::AuthenticationError`).
+
+| Resource | OAuth token |
+| --- | --- |
+| `contacts` (except `batch_status`) | Yes |
+| `conversations` (including `search`) | Yes |
+| `events.list` | Yes |
+| `tags` | Yes |
+| `teams`, `teammates` | Yes |
+| `client.token_info` | Yes, with any valid token |
+| Everything else: `events.track`, subscription types, segments, forms, campaigns, companies, company properties, notes, deals, pipelines, stages, articles, collections, assets, news, ecommerce | No: API key only |
+
+Read-only API keys allow GET requests and `conversations.search`; any other call raises `GistAPI::PermissionError` (`403`).
 
 The API rate limit is 100 requests per 10 seconds per workspace. Requests over the limit return `429` (`GistAPI::RateLimitError`); the client retries them as described under [Retries](#retries).
 
@@ -96,6 +108,18 @@ client.contacts.batch_status(batch["batch_id"])
 ```
 
 `find_by` and `delete_by` take exactly one of `email:` or `user_id:` and raise `ArgumentError` otherwise; a missing or blank `id` also raises `ArgumentError`.
+
+Companies a contact belongs to:
+
+```ruby
+# List the companies a contact belongs to
+client.contacts.companies(42)
+# Add a company by id (or external_id:)
+client.contacts.add_company(42, id: 7)
+client.contacts.add_company(42, external_id: "acme-1")
+# Remove a company from a contact
+client.contacts.remove_company(42, 7)
+```
 
 ## Conversations
 
@@ -149,6 +173,23 @@ client.conversations.tag(id, message_id: 500, tags: "vip, trial")
 # conversation's "tags", not from tags.list
 client.conversations.untag(id, message_id: 500, tag_id: 12)
 ```
+
+### Search
+
+```ruby
+# Search conversations; list options (page, per_page, order, order_by, status,
+# updated_since, created_since, starting_after) go in the query
+results = client.conversations.search(
+  [{ criteria: [{ key: "state", operator: "is", value: "open" }] }],
+  per_page: 50
+)
+
+# next_page and auto_paging_each work and re-send the same search
+results.next_page
+results.auto_paging_each { |conversation| puts conversation["id"] }
+```
+
+The first argument is `filter_query`; see the API reference for [`filter_query`](https://developers.getgist.com/api/#search-conversations).
 
 ## Events
 
@@ -223,6 +264,7 @@ client.campaigns.list(page: 1, per_page: 20)
 client.campaigns.find(39)
 client.campaigns.subscribe(39, email: "ada@example.com")
 client.campaigns.subscribe(39, user_id: "user-123")
+client.campaigns.unsubscribe(3, email: "jane@example.com")
 ```
 
 ## Teams
@@ -237,6 +279,191 @@ client.teams.find(814865)
 ```ruby
 client.teammates.list
 client.teammates.find(9539)
+client.teammates.find_by(email: "agent@example.com")
+```
+
+## Companies
+
+```ruby
+# List companies
+client.companies.list(page: 1, per_page: 20)
+
+# Find by id, external_id or domain
+client.companies.find(7)
+client.companies.find_by(external_id: "acme-1")
+client.companies.find_by(domain: "acme.com")
+
+# Create or update: matches an existing company by external_id, then domain
+client.companies.create(external_id: "acme-1", name: "Acme", domain: "acme.com")
+
+# Update and delete
+client.companies.update(7, name: "Acme Inc")
+client.companies.delete(7)
+
+# List a company's contacts
+client.companies.contacts(7)
+
+# Company properties (custom fields)
+client.company_properties.list
+client.company_properties.create(name: "Plan", type: "string")
+```
+
+## Notes
+
+```ruby
+# Notes on a contact
+client.contact_notes.list(42)
+
+# Create a note; author_id is a teammate id
+client.contact_notes.create(42, content: "Called about renewal", author_id: 9)
+
+# Find, update and delete a note
+client.contact_notes.find(42, 5)
+client.contact_notes.update(42, 5, content: "…")
+client.contact_notes.delete(42, 5)
+```
+
+`client.company_notes` takes a company id the same way:
+
+```ruby
+client.company_notes.list(7)
+```
+
+## Pipelines and stages
+
+```ruby
+# Pipelines
+client.pipelines.list
+client.pipelines.find(3)
+client.pipelines.create(name: "Sales", stages: [{ name: "Lead" }, { name: "Won" }])
+client.pipelines.update(3, name: "Sales")
+# Deleting a pipeline that still has deals raises GistAPI::ApiError with status 409
+client.pipelines.delete(3)
+
+# Stages belong to a pipeline
+client.stages.list(3)
+client.stages.find(3, 11)
+client.stages.create(3, name: "Demo")
+client.stages.update(3, 11, name: "Demo booked")
+client.stages.delete(3, 11)
+```
+
+## Deals
+
+```ruby
+# List deals
+client.deals.list(pipeline_id: 3, status: "open")
+
+# Find by id or external_id
+client.deals.find(21)
+client.deals.find_by(external_id: "crm-21")
+
+# Create or update: matches an existing deal by external_id
+client.deals.create(external_id: "crm-21", name: "Acme renewal", pipeline_id: 3, stage_id: 11)
+
+# Update and delete
+client.deals.update(21, value: 5000)
+client.deals.delete(21)
+```
+
+## Articles and collections
+
+```ruby
+# Ids are the slug_id from the API responses
+client.articles.list(status: "published")
+client.articles.find("how-to-reset")
+client.articles.search(search_text: "refund")
+client.articles.settings
+
+# Create, update and delete articles
+client.articles.create(
+  translations: { en: { title: "Refunds", content: "<p>…</p>" } },
+  collection_id: "getting-started"
+)
+client.articles.update("how-to-reset", translations: { en: { title: "Refund policy" } })
+client.articles.delete("how-to-reset") # => {"message"=>…}
+
+# Collections
+client.collections.list
+client.collections.find("getting-started")
+client.collections.create(translations: { en: { name: "Billing" } }, parent_collection_id: "getting-started")
+client.collections.update("getting-started", translations: { en: { name: "Getting started" } })
+client.collections.delete("getting-started") # => {"message"=>…}
+```
+
+## Assets
+
+```ruby
+# Upload a file by path; the result has url, content_type and size
+client.assets.upload("cover.png")
+
+# Or pass an IO and content_type
+File.open("cover.png", "rb") do |file|
+  client.assets.upload(file, content_type: "image/png")
+end
+```
+
+The API accepts JPEG, PNG, GIF and WebP files up to 5 MB. The gem reads the file into memory and never closes an IO you pass. Uploads are not retried on server errors.
+
+## News
+
+```ruby
+# News centers
+client.news_centers.list
+client.news_centers.find(1)
+
+# News items in a news center
+client.news_items.list(1, status: "published")
+client.news_items.find(1, 4)
+# cover_image_url can be an assets.upload url
+client.news_items.create(
+  1,
+  author_id: 9,
+  translations: { en: { title: "New reports", content: "<p>…</p>" } }
+)
+client.news_items.update(1, 4, translations: { en: { title: "Updated reports" } })
+client.news_items.delete(1, 4)
+```
+
+## Ecommerce
+
+```ruby
+# client.ecommerce groups the ecommerce resources; there are no list or delete
+# calls except those shown
+client.ecommerce.stores.list
+client.ecommerce.stores.find("store-1")
+client.ecommerce.stores.create(name: "Acme Store", domain: "shop.acme.com")
+client.ecommerce.stores.update("store-1", name: "Acme Store")
+
+client.ecommerce.customers.find("store-1", "c1")
+client.ecommerce.customers.create("store-1", email: "ada@example.com", name: "Ada")
+client.ecommerce.customers.update("store-1", "c1", email: "ada@example.com")
+
+client.ecommerce.orders.create("store-1", customer_id: "c1")
+client.ecommerce.orders.update("store-1", "o1", status: "paid")
+
+client.ecommerce.products.find("store-1", "p1")
+client.ecommerce.products.create("store-1", name: "Widget", price: 10)
+client.ecommerce.products.update("store-1", "p1", price: 12)
+
+client.ecommerce.variants.find("store-1", "p1", "v1")
+client.ecommerce.variants.create("store-1", "p1", name: "Large")
+client.ecommerce.variants.update("store-1", "p1", "v1", price: 12)
+
+client.ecommerce.categories.find("store-1", "cat1")
+client.ecommerce.categories.create("store-1", name: "Widgets")
+client.ecommerce.categories.update("store-1", "cat1", name: "Widgets and gadgets")
+
+# Create or replace the customer's active cart
+client.ecommerce.carts.create("store-1", "c1", line_items: [{ product_id: "p1", quantity: 1 }])
+client.ecommerce.carts.delete("store-1", "c1")
+```
+
+## Workspace
+
+```ruby
+client.token_info
+# => {"workspace_id"=>"abcd1234", "token_type"=>"api_key", "expires_in"=>0}
 ```
 
 ## Pagination
@@ -298,7 +525,7 @@ All errors inherit from `GistAPI::Error`.
 
 Some API failures come back as HTTP 200 with a body like `{"errors": ["Something went wrong. Please try again later."]}`. When a method expects a record (or a list) and gets that instead, it raises `GistAPI::UnprocessableEntityError` whose message is the first error message in the body, or "The API returned errors with HTTP 200" when the body has none. Methods that return the whole response body (`contacts.batch_status` and the `subscribe` calls) return such a body unchanged.
 
-Misuse raises `ArgumentError` (a missing or blank `id`, `find_by` with zero or two identifiers, invalid client options). A 2xx response with invalid JSON raises `GistAPI::ApiError`; an empty 2xx response returns `nil`.
+Misuse raises `ArgumentError` (a missing or blank `id`, a missing parent id such as `contact_id is required`, `find_by` with zero or two identifiers, invalid client options). A 2xx response with invalid JSON raises `GistAPI::ApiError`; an empty 2xx response returns `nil`.
 
 ```ruby
 begin
@@ -396,7 +623,7 @@ bundle install
 bundle exec rake # runs RSpec and RuboCop
 ```
 
-`script/smoke.rb` is a manual smoke test against a live API. It creates, updates and deletes contacts, conversations, events and tags in the workspace, so never run it in CI:
+`script/smoke.rb` is a manual smoke test against a live API. It creates, updates and deletes records across most resources (companies, deals, pipelines, notes, draft articles and news items, ecommerce records) and should only run against a test workspace:
 
 ```sh
 GIST_API_KEY=your-api-key ruby script/smoke.rb

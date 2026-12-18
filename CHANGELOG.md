@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.0 (unreleased)
+
+### Added
+
+- Companies: `companies` (list, find, find_by external_id or domain, create or update, update, delete, contacts) and `company_properties` (list, create).
+- Contact companies: `contacts.companies`, `contacts.add_company` and `contacts.remove_company`.
+- Notes on contacts and companies: `contact_notes` and `company_notes`.
+- Deals and pipelines: `deals` (with `find_by(external_id:)`), `pipelines` and `stages`.
+- Help center content: `articles` (with `search` and `settings`) and `collections`.
+- News: `news_centers` and `news_items`.
+- File uploads: `assets.upload`.
+- Ecommerce: `ecommerce.stores`, `customers`, `orders`, `products`, `variants`, `categories` and `carts`.
+- `conversations.search` with paging, `campaigns.unsubscribe`, `teammates.find_by(email:)` and `client.token_info`.
+
 ## 1.0.1 (unreleased)
 
 ### Fixed
