@@ -9,24 +9,25 @@ module GistAPI
 
       private
 
-      def http_get(path, query = nil, envelope: nil)
-        unwrap(@transport.request(:get, path, query: query), envelope)
+      # expect: the key a successful body must have (Transport#request); defaults to the envelope.
+      def http_get(path, query = nil, envelope: nil, expect: envelope)
+        unwrap(@transport.request(:get, path, query: query, expect: expect), envelope)
       end
 
-      def http_post(path, body, envelope: nil)
-        unwrap(@transport.request(:post, path, body: body), envelope)
+      def http_post(path, body, envelope: nil, expect: envelope)
+        unwrap(@transport.request(:post, path, body: body, expect: expect), envelope)
       end
 
-      def http_patch(path, body, envelope: nil)
-        unwrap(@transport.request(:patch, path, body: body), envelope)
+      def http_patch(path, body, envelope: nil, expect: envelope)
+        unwrap(@transport.request(:patch, path, body: body, expect: expect), envelope)
       end
 
-      def http_delete(path, query: nil, body: nil, envelope: nil)
-        unwrap(@transport.request(:delete, path, query: query, body: body), envelope)
+      def http_delete(path, query: nil, body: nil, envelope: nil, expect: envelope)
+        unwrap(@transport.request(:delete, path, query: query, body: body, expect: expect), envelope)
       end
 
       def list_at(path, query, records_key)
-        body = @transport.request(:get, path, query: query)
+        body = @transport.request(:get, path, query: query, expect: records_key)
         GistAPI::List.new(@transport, body, records_key)
       end
 

@@ -178,6 +178,36 @@ RSpec.describe GistAPI::ApiError do
     end
   end
 
+  describe ".from_error_body" do
+    it "builds an UnprocessableEntityError that keeps the real status" do
+      body = JSON.generate("errors" => ["Failed to create article for en locale."])
+
+      error = described_class.from_error_body(status: 200, headers: { "X-Id" => "1" }, body: body)
+
+      expect(error).to be_instance_of(GistAPI::UnprocessableEntityError)
+      expect(error.status).to eq(200)
+      expect(error.message).to eq("Failed to create article for en locale.")
+      expect(error.headers).to eq("x-id" => "1")
+    end
+
+    it "falls back to a generic message when no entry has text" do
+      error = described_class.from_error_body(status: 200, headers: {}, body: JSON.generate("errors" => [422, ""]))
+
+      expect(error.message).to eq("The API returned errors with HTTP 200")
+    end
+  end
+
+  describe "String entries in errors" do
+    it "uses the first non-empty String as the message when there are no Hash entries" do
+      body = JSON.generate("errors" => ["", "Invalid email"])
+
+      error = described_class.from_response(status: 422, headers: {}, body: body)
+
+      expect(error.message).to eq("Invalid email")
+      expect(error.errors).to eq([])
+    end
+  end
+
   describe GistAPI::RateLimitError do
     it "exposes limit and reset_at parsed from headers" do
       reset_epoch = 1_800_000_000

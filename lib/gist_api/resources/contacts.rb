@@ -31,7 +31,7 @@ module GistAPI
       def batch_create(contacts:)
         raise ArgumentError, "contacts must be an Array" unless contacts.is_a?(Array)
 
-        http_post("/contacts/batch", { "contacts" => contacts })
+        http_post("/contacts/batch", { "contacts" => contacts }, expect: "batch_id")
       end
 
       def batch_status(batch_id)

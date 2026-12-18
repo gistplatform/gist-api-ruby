@@ -46,7 +46,7 @@ module GistAPI
     def next_page
       return nil unless next_page?
 
-      List.new(@transport, @transport.get_link(@pages["next"]), @records_key)
+      List.new(@transport, @transport.get_link(@pages["next"], expect: @records_key), @records_key)
     end
 
     def auto_paging_each(&block)
@@ -62,7 +62,7 @@ module GistAPI
         break if fetched_links.include?(link)
 
         fetched_links.add(link)
-        page = List.new(@transport, @transport.get_link(link), @records_key)
+        page = List.new(@transport, @transport.get_link(link, expect: @records_key), @records_key)
       end
       self
     end

@@ -133,7 +133,7 @@ RSpec.describe GistAPI::Client do
 
       headers = {
         "Accept" => "application/json",
-        "User-Agent" => %r{\Agist_api/1\.0\.0 ruby/}
+        "User-Agent" => %r{\Agist_api/#{Regexp.escape(GistAPI::VERSION)} ruby/}
       }
       expect(a_request(:get, url).with(headers: headers)).to have_been_made.once
       expect(

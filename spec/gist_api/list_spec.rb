@@ -88,7 +88,7 @@ RSpec.describe GistAPI::List do
         { "teams" => [{ "id" => 1 }], "pages" => { "next" => link } },
         "teams"
       )
-      allow(transport).to receive(:get_link).with(link).and_return(
+      allow(transport).to receive(:get_link).with(link, expect: "teams").and_return(
         "teams" => [{ "id" => 2 }],
         "pages" => {}
       )
@@ -126,8 +126,10 @@ RSpec.describe GistAPI::List do
           "teams" => [{ "id" => 4 }],
           "pages" => {}
         }
-        allow(transport).to receive(:get_link).with("https://api.getgist.com/teams?page=2").and_return(page2)
-        allow(transport).to receive(:get_link).with("https://api.getgist.com/teams?page=3").and_return(page3)
+        allow(transport).to receive(:get_link).with("https://api.getgist.com/teams?page=2",
+                                                    expect: "teams").and_return(page2)
+        allow(transport).to receive(:get_link).with("https://api.getgist.com/teams?page=3",
+                                                    expect: "teams").and_return(page3)
 
         list = described_class.new(transport, page1, "teams")
         seen = []
@@ -142,7 +144,8 @@ RSpec.describe GistAPI::List do
           "pages" => { "next" => "https://api.getgist.com/teams?page=2" }
         }
         page2 = { "teams" => [{ "id" => 2 }], "pages" => {} }
-        allow(transport).to receive(:get_link).with("https://api.getgist.com/teams?page=2").and_return(page2)
+        allow(transport).to receive(:get_link).with("https://api.getgist.com/teams?page=2",
+                                                    expect: "teams").and_return(page2)
 
         list = described_class.new(transport, page1, "teams")
 
@@ -154,7 +157,7 @@ RSpec.describe GistAPI::List do
         link = "https://api.getgist.com/teams?page=2"
         page1 = { "teams" => [{ "id" => 1 }], "pages" => { "next" => link } }
         page2 = { "teams" => [{ "id" => 2 }], "pages" => { "next" => link } }
-        allow(transport).to receive(:get_link).with(link).once.and_return(page2)
+        allow(transport).to receive(:get_link).with(link, expect: "teams").once.and_return(page2)
 
         list = described_class.new(transport, page1, "teams")
         records = list.auto_paging_each.to_a
