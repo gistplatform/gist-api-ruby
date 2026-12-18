@@ -9,19 +9,19 @@ module GistAPI
 
       private
 
-      def get(path, query = nil, envelope: nil)
+      def http_get(path, query = nil, envelope: nil)
         unwrap(@transport.request(:get, path, query: query), envelope)
       end
 
-      def post(path, body, envelope: nil)
+      def http_post(path, body, envelope: nil)
         unwrap(@transport.request(:post, path, body: body), envelope)
       end
 
-      def patch(path, body, envelope: nil)
+      def http_patch(path, body, envelope: nil)
         unwrap(@transport.request(:patch, path, body: body), envelope)
       end
 
-      def delete(path, query: nil, body: nil, envelope: nil)
+      def http_delete(path, query: nil, body: nil, envelope: nil)
         unwrap(@transport.request(:delete, path, query: query, body: body), envelope)
       end
 

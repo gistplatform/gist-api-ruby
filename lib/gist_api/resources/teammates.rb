@@ -8,7 +8,7 @@ module GistAPI
       end
 
       def find(id)
-        get(path("teammates", require_id!(id)), envelope: "teammate")
+        http_get(path("teammates", require_id!(id)), envelope: "teammate")
       end
     end
   end
