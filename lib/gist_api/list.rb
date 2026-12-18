@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "set"
+
 module GistAPI
   class List
     include Enumerable
@@ -51,15 +53,15 @@ module GistAPI
       return enum_for(:auto_paging_each) unless block
 
       page = self
-      fetched_link = nil
+      fetched_links = Set.new
       loop do
         page.each(&block)
         break unless page.next_page?
 
         link = page.pages["next"]
-        break if link == fetched_link
+        break if fetched_links.include?(link)
 
-        fetched_link = link
+        fetched_links.add(link)
         page = List.new(@transport, @transport.get_link(link), @records_key)
       end
       self

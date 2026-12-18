@@ -38,18 +38,18 @@ RSpec.describe GistAPI::Resources::Events do
   describe "#track" do
     it "posts the attributes and unwraps the event envelope" do
       stub_request(:post, "https://api.getgist.com/events").with(
-        body: { "name" => "signup", "contact_id" => 5 }.to_json
+        body: { "event_name" => "signup", "contact_id" => 5 }.to_json
       ).to_return(
         status: 201,
-        body: JSON.generate("event" => { "id" => 8, "name" => "signup" })
+        body: JSON.generate("event" => { "id" => 8, "event_name" => "signup" })
       )
 
-      event = client.events.track(name: "signup", contact_id: 5)
+      event = client.events.track(event_name: "signup", contact_id: 5)
 
-      expect(event).to eq("id" => 8, "name" => "signup")
+      expect(event).to eq("id" => 8, "event_name" => "signup")
       expect(
         a_request(:post, "https://api.getgist.com/events")
-          .with(body: { "name" => "signup", "contact_id" => 5 }.to_json)
+          .with(body: { "event_name" => "signup", "contact_id" => 5 }.to_json)
       ).to have_been_made.once
     end
   end

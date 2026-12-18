@@ -40,7 +40,7 @@ Resource methods return plain Hashes with string keys: the API's JSON with its o
 | Option | Default | Description |
 | --- | --- | --- |
 | `access_token` | required | API key or OAuth access token. Raw tokens and `"Bearer <token>"` are both accepted; the gem always sends `Authorization: Bearer <token>`. |
-| `base_url` | `"https://api.getgist.com"` | API base URL. A trailing slash is stripped. |
+| `base_url` | `"https://api.getgist.com"` | API base URL. A trailing slash is stripped. Credentials, query strings and fragments are rejected. |
 | `open_timeout` | `5` | Connection open timeout in seconds. |
 | `read_timeout` | `30` | Response read timeout in seconds. |
 | `max_retries` | `2` | Extra attempts for retryable failures. Set to `0` to disable retries. |
@@ -55,7 +55,7 @@ client = GistAPI::Client.new(
 )
 ```
 
-Invalid options (blank token, non-HTTP base URL, non-positive timeouts, negative or non-integer `max_retries`) raise `ArgumentError`.
+Invalid options (blank or malformed token, non-HTTP base URL or one with credentials, query or fragment, non-positive timeouts, negative or non-integer `max_retries`) raise `ArgumentError`.
 
 ## Authentication
 
@@ -312,8 +312,8 @@ end
 
 The client makes up to `max_retries` extra attempts (default `2`; `0` disables retries):
 
-- **429 on any method** waits until the `X-RateLimit-Reset` timestamp (at most 10 seconds), or waits 1 second then 2 seconds without that header.
-- **Connection never established** (open timeout, refused connection, DNS failure) on any method retries with backoff `0.5 s × 2^attempt` plus up to 25% jitter.
+- **429 on any method** waits until the `X-RateLimit-Reset` timestamp (at most 10 seconds) when it is in the future; without that header, or when the timestamp is in the past, it uses the exponential fallback (1 second, 2 seconds, and so on, capped at 10 seconds).
+- **Connection never established** (open timeout, refused connection, DNS failure) on any method retries with backoff `0.5 s × 2^attempt` plus up to 25% jitter, capped at 10 seconds.
 - **GET only** retries read timeouts, connection resets and `502`, `503` or `504` responses.
 - **POST, PATCH and DELETE are never retried** after the request may have reached the server. `500` and other `4xx` responses are never retried.
 

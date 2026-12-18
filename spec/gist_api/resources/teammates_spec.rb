@@ -1,16 +1,8 @@
 # frozen_string_literal: true
 
 RSpec.describe GistAPI::Resources::Teammates do
-  let(:transport) do
-    GistAPI::Transport.new(
-      access_token: "tok",
-      base_url: "https://api.getgist.com",
-      open_timeout: 5,
-      read_timeout: 30,
-      max_retries: 2
-    )
-  end
-  let(:teammates) { described_class.new(transport) }
+  let(:client) { GistAPI::Client.new(access_token: "tok") }
+  let(:teammates) { client.teammates }
 
   describe "#list" do
     it "unwraps teammates into a List" do

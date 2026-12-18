@@ -47,6 +47,26 @@ RSpec.describe GistAPI::Resources::Contacts do
 
       expect { client.contacts.find(404) }.to raise_error(GistAPI::NotFoundError, "Contact not found")
     end
+
+    it "percent-encodes spaces in the id" do
+      stub_request(:get, "https://api.getgist.com/contacts/a%20b").to_return(
+        status: 200,
+        body: JSON.generate("contact" => { "id" => "a b" })
+      )
+
+      expect(client.contacts.find("a b")).to eq("id" => "a b")
+      expect(a_request(:get, "https://api.getgist.com/contacts/a%20b")).to have_been_made.once
+    end
+
+    it "percent-encodes slashes in the id" do
+      stub_request(:get, "https://api.getgist.com/contacts/a%2Fb").to_return(
+        status: 200,
+        body: JSON.generate("contact" => { "id" => "a/b" })
+      )
+
+      expect(client.contacts.find("a/b")).to eq("id" => "a/b")
+      expect(a_request(:get, "https://api.getgist.com/contacts/a%2Fb")).to have_been_made.once
+    end
   end
 
   describe "#find_by" do
@@ -81,10 +101,17 @@ RSpec.describe GistAPI::Resources::Contacts do
     it "raises ArgumentError when neither or both identifiers are given" do
       message = "pass exactly one of email or user_id"
       expect { client.contacts.find_by }.to raise_error(ArgumentError, message)
-      expect { client.contacts.find_by(email: "  ") }.to raise_error(ArgumentError, message)
       expect do
         client.contacts.find_by(email: "a@example.com", user_id: 42)
       end.to raise_error(ArgumentError, message)
+    end
+
+    it "raises ArgumentError when an identifier is present but blank" do
+      expect { client.contacts.find_by(email: "") }.to raise_error(ArgumentError, "email must not be blank")
+      expect do
+        client.contacts.find_by(email: "", user_id: 7)
+      end.to raise_error(ArgumentError, "email must not be blank")
+      expect { client.contacts.find_by(user_id: "  ") }.to raise_error(ArgumentError, "user_id must not be blank")
     end
   end
 
@@ -122,6 +149,23 @@ RSpec.describe GistAPI::Resources::Contacts do
           .with(body: { "email" => "x@example.com" }.to_json)
       ).to have_been_made.once
     end
+
+    it "lets keyword attributes override a string-keyed Hash value" do
+      stub_request(:post, "https://api.getgist.com/contacts").with(
+        body: '{"name":"B"}'
+      ).to_return(
+        status: 201,
+        body: JSON.generate("contact" => { "id" => 9, "name" => "B" })
+      )
+
+      contact = client.contacts.create({ "name" => "A" }, name: "B")
+
+      expect(contact).to eq("id" => 9, "name" => "B")
+      expect(
+        a_request(:post, "https://api.getgist.com/contacts")
+          .with(body: '{"name":"B"}')
+      ).to have_been_made.once
+    end
   end
 
   describe "#delete" do
@@ -139,6 +183,11 @@ RSpec.describe GistAPI::Resources::Contacts do
 
     it "raises ArgumentError for a nil id" do
       expect { client.contacts.delete(nil) }.to raise_error(ArgumentError, "id is required")
+    end
+
+    it "raises ArgumentError for dot path ids" do
+      expect { client.contacts.delete("..") }.to raise_error(ArgumentError, "id is invalid")
+      expect { client.contacts.delete(".") }.to raise_error(ArgumentError, "id is invalid")
     end
   end
 
@@ -178,6 +227,14 @@ RSpec.describe GistAPI::Resources::Contacts do
       expect do
         client.contacts.delete_by(email: "a@example.com", user_id: 42)
       end.to raise_error(ArgumentError, message)
+    end
+
+    it "raises ArgumentError when an identifier is present but blank" do
+      expect { client.contacts.delete_by(email: "") }.to raise_error(ArgumentError, "email must not be blank")
+      expect do
+        client.contacts.delete_by(user_id: 7, email: " ")
+      end.to raise_error(ArgumentError, "email must not be blank")
+      expect { client.contacts.delete_by(user_id: " ") }.to raise_error(ArgumentError, "user_id must not be blank")
     end
   end
 

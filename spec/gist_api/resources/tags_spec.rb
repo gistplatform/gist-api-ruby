@@ -65,6 +65,10 @@ RSpec.describe GistAPI::Resources::Tags do
     it "raises ArgumentError for a nil id" do
       expect { client.tags.update(nil, name: "VIP") }.to raise_error(ArgumentError, "id is required")
     end
+
+    it "raises ArgumentError for a blank name" do
+      expect { client.tags.update(5, name: " ") }.to raise_error(ArgumentError, "name is required")
+    end
   end
 
   describe "#tag_contacts" do
@@ -106,6 +110,12 @@ RSpec.describe GistAPI::Resources::Tags do
       expect do
         client.tags.tag_contacts(name: "a", contacts: [])
       end.to raise_error(ArgumentError, "contacts must be a non-empty Array")
+    end
+
+    it "raises ArgumentError when a contact is not a Hash" do
+      expect do
+        client.tags.tag_contacts(name: "VIP", contacts: ["a@x.com"])
+      end.to raise_error(ArgumentError, "each contact must be a Hash")
     end
 
     it "raises ArgumentError for a blank name" do
@@ -158,6 +168,12 @@ RSpec.describe GistAPI::Resources::Tags do
       expect do
         client.tags.untag_contacts(name: "a", contacts: "x")
       end.to raise_error(ArgumentError, "contacts must be a non-empty Array")
+    end
+
+    it "raises ArgumentError when a contact is not a Hash" do
+      expect do
+        client.tags.untag_contacts(name: "VIP", contacts: ["a@x.com"])
+      end.to raise_error(ArgumentError, "each contact must be a Hash")
     end
   end
 

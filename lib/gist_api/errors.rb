@@ -10,27 +10,7 @@ module GistAPI
 
     def self.from_response(status:, headers:, body:)
       data = parse_json(body)
-      errors = []
-      code = nil
-      message = nil
-
-      if data.is_a?(Hash)
-        raw_errors = data["errors"]
-        if raw_errors.is_a?(Array)
-          errors = raw_errors
-          first = errors.first
-          if first.is_a?(Hash)
-            code = first["code"]
-            message = first["message"]
-          end
-        elsif raw_errors.is_a?(String) && !raw_errors.strip.empty?
-          message = raw_errors
-        end
-
-        message = data["message"] if blank_message?(message) && non_empty_string?(data["message"])
-        message = data["error"] if blank_message?(message) && non_empty_string?(data["error"])
-      end
-
+      errors, code, message = extract_error_details(data)
       message = "HTTP #{status}" if blank_message?(message)
 
       error_class_for(status).new(
@@ -47,7 +27,7 @@ module GistAPI
       @status = status
       @headers = normalize_headers(headers)
       @body = body
-      @errors = errors || []
+      @errors = (errors || []).grep(Hash)
       @code = code
       super(message)
     end
@@ -78,11 +58,44 @@ module GistAPI
 
       def parse_json(body)
         return nil unless body.is_a?(String)
-        return nil if body.strip.empty?
 
-        JSON.parse(body)
+        text = body.scrub
+        return nil if text.strip.empty?
+
+        JSON.parse(text)
       rescue JSON::ParserError
         nil
+      end
+
+      def extract_error_details(data)
+        return [[], nil, nil] unless data.is_a?(Hash)
+
+        raw_errors = data["errors"]
+        errors, code, message = extract_errors(raw_errors)
+        message = extract_message(data, message)
+        [errors, code, message]
+      end
+
+      def extract_errors(raw_errors)
+        if raw_errors.is_a?(Array)
+          errors = raw_errors.grep(Hash)
+          first = errors.first
+          first ? [errors, scrub_string(first["code"]), scrub_string(first["message"])] : [errors, nil, nil]
+        elsif raw_errors.is_a?(String) && non_empty_string?(raw_errors)
+          [[], nil, scrub_string(raw_errors)]
+        else
+          [[], nil, nil]
+        end
+      end
+
+      def extract_message(data, message)
+        if blank_message?(message) && non_empty_string?(data["message"])
+          scrub_string(data["message"])
+        elsif blank_message?(message) && non_empty_string?(data["error"])
+          scrub_string(data["error"])
+        else
+          message
+        end
       end
 
       def blank_message?(message)
@@ -90,7 +103,11 @@ module GistAPI
       end
 
       def non_empty_string?(value)
-        value.is_a?(String) && !value.strip.empty?
+        value.is_a?(String) && !value.scrub.strip.empty?
+      end
+
+      def scrub_string(value)
+        value.is_a?(String) ? value.scrub : value
       end
     end
   end

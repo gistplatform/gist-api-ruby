@@ -51,6 +51,7 @@ module GistAPI
 
       def require_contacts!(contacts)
         raise ArgumentError, "contacts must be a non-empty Array" unless contacts.is_a?(Array) && !contacts.empty?
+        raise ArgumentError, "each contact must be a Hash" unless contacts.all?(Hash)
 
         contacts
       end

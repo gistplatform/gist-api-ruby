@@ -39,6 +39,15 @@ RSpec.describe GistAPI::Client do
       end
     end
 
+    it "rejects tokens containing control characters without echoing them" do
+      token = "secret-value\r\nX-Injected: evil"
+      expect { described_class.new(access_token: token) }
+        .to raise_error(ArgumentError, "access_token contains invalid characters") do |error|
+        expect(error.message).not_to include("secret-value")
+        expect(error.message).not_to include("Injected")
+      end
+    end
+
     it "strips a trailing slash from base_url" do
       expect(described_class.new(access_token: "tok", base_url: "https://example.test/").base_url)
         .to eq("https://example.test")
@@ -64,6 +73,14 @@ RSpec.describe GistAPI::Client do
         .to raise_error(ArgumentError, "base_url must be an http(s) URL")
       expect { described_class.new(access_token: "tok", base_url: "nope") }
         .to raise_error(ArgumentError, "base_url must be an http(s) URL")
+    end
+
+    it "rejects base_url with credentials, query or fragment" do
+      message = "base_url must be an http(s) URL without credentials, query or fragment"
+      ["https://u:p@x.test", "https://x.test?a=1", "https://x.test#f"].each do |base_url|
+        expect { described_class.new(access_token: "tok", base_url: base_url) }
+          .to raise_error(ArgumentError, message)
+      end
     end
 
     it "rejects a negative max_retries" do

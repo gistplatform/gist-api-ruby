@@ -130,6 +130,42 @@ RSpec.describe GistAPI::ApiError do
       expect(error.code).to eq("bad")
       expect(error.errors).to eq([{ "code" => "bad", "message" => "" }])
     end
+
+    it "scrubs invalid UTF-8 in an error message body" do
+      body = "{\"message\":\"\xff\xfe\"}"
+
+      error = described_class.from_response(status: 400, headers: {}, body: body)
+
+      expect(error).to be_instance_of(GistAPI::BadRequestError)
+      expect(error.message).to be_a(String)
+      expect(error.message.valid_encoding?).to be(true)
+    end
+
+    it "scrubs invalid UTF-8 in a string errors field" do
+      body = "{\"errors\":\"\xff \"}"
+
+      error = described_class.from_response(status: 503, headers: {}, body: body)
+
+      expect(error).to be_instance_of(GistAPI::ServerError)
+      expect(error.message).to be_a(String)
+      expect(error.message.valid_encoding?).to be(true)
+    end
+
+    it "keeps only Hash entries in errors and reads code and message from the first Hash" do
+      body = JSON.generate("errors" => [nil, 5, { "code" => "x", "message" => "Bad input" }])
+
+      error = described_class.from_response(status: 400, headers: {}, body: body)
+
+      expect(error.errors).to eq([{ "code" => "x", "message" => "Bad input" }])
+      expect(error.code).to eq("x")
+      expect(error.message).to eq("Bad input")
+    end
+
+    it "stores only Hash entries when errors are passed directly" do
+      error = GistAPI::ApiError.new("failed", errors: [nil, 5, { "code" => "x" }])
+
+      expect(error.errors).to eq([{ "code" => "x" }])
+    end
   end
 
   describe GistAPI::RateLimitError do

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "socket"
+
 RSpec.describe GistAPI::Transport do
   let(:base_url) { "https://api.getgist.com" }
   let(:max_retries) { 2 }
@@ -245,7 +247,7 @@ RSpec.describe GistAPI::Transport do
       expect(pauses).to eq([10])
     end
 
-    it "clamps a 429 reset wait in the past to zero" do
+    it "uses the header-less fallback for a 429 reset in the past" do
       url = "https://api.getgist.com/contacts"
       reset_epoch = (Time.now - 30).to_i
       stub_request(:get, url)
@@ -258,7 +260,24 @@ RSpec.describe GistAPI::Transport do
 
       transport.request(:get, "/contacts")
 
-      expect(pauses).to eq([0])
+      expect(pauses).to eq([1])
+    end
+
+    it "caps connection backoff at 10 seconds" do
+      capped = described_class.new(
+        access_token: "tok",
+        base_url: base_url,
+        open_timeout: 5,
+        read_timeout: 30,
+        max_retries: 6
+      )
+      url = "https://api.getgist.com/teams"
+      stub_request(:get, url).to_raise(Net::OpenTimeout)
+
+      expect { capped.request(:get, "/teams") }.to raise_error(GistAPI::ConnectionError)
+      expect(pauses.length).to eq(6)
+      expect(pauses).to all(be <= 10)
+      expect(pauses.last).to eq(10)
     end
 
     it "uses exponential backoff for a 429 without x-ratelimit-reset" do
@@ -344,30 +363,100 @@ RSpec.describe GistAPI::Transport do
       expect(a_request(:post, url)).to have_been_made.once
     end
 
-    it "retries Net::OpenTimeout on POST" do
+    it "retries Net::OpenTimeout during connect on POST" do
       url = "https://api.getgist.com/contacts"
-      stub_request(:post, url)
-        .to_raise(Net::OpenTimeout)
-        .then.to_return(status: 200, body: JSON.generate("ok" => true))
+      stub_request(:post, url).to_return(status: 200, body: JSON.generate("ok" => true))
+      calls = 0
+      allow_any_instance_of(Net::HTTP).to receive(:start).and_wrap_original do |original, *args|
+        calls += 1
+        raise Net::OpenTimeout if calls == 1
+
+        original.call(*args)
+      end
 
       result = transport.request(:post, "/contacts", body: {})
 
       expect(result).to eq("ok" => true)
+      expect(calls).to eq(2)
       expect(pauses.length).to eq(1)
       expect(pauses.first).to be_between(0.5, 0.625)
-      expect(a_request(:post, url)).to have_been_made.twice
+      expect(a_request(:post, url)).to have_been_made.once
     end
 
-    it "does not retry OpenSSL::SSL::SSLError and wraps it as ConnectionError" do
-      url = "https://api.getgist.com/teams"
-      stub_request(:get, url).to_raise(OpenSSL::SSL::SSLError.new("certificate verify failed"))
+    it "does not retry an OpenSSL certificate verification failure during connect" do
+      allow_any_instance_of(Net::HTTP).to receive(:start)
+        .and_raise(OpenSSL::SSL::SSLError, "certificate verify failed")
 
       expect { transport.request(:get, "/teams") }.to raise_error(GistAPI::ConnectionError) do |error|
         expect(error.cause).to be_a(OpenSSL::SSL::SSLError)
         expect(error.message).to eq("OpenSSL::SSL::SSLError: certificate verify failed")
       end
       expect(pauses).to eq([])
-      expect(a_request(:get, url)).to have_been_made.once
+    end
+
+    it "retries a connect-phase failure on POST" do
+      url = "https://api.getgist.com/contacts"
+      stub_request(:post, url).to_return(status: 200, body: JSON.generate("ok" => true))
+      calls = 0
+      allow_any_instance_of(Net::HTTP).to receive(:start).and_wrap_original do |original, *args|
+        calls += 1
+        raise Errno::EHOSTUNREACH if calls == 1
+
+        original.call(*args)
+      end
+
+      result = transport.request(:post, "/contacts", body: {})
+
+      expect(result).to eq("ok" => true)
+      expect(calls).to eq(2)
+      expect(pauses.length).to eq(1)
+      expect(pauses.first).to be_between(0.5, 0.625)
+      expect(a_request(:post, url)).to have_been_made.once
+    end
+
+    it "raises ConnectionError immediately for a request-phase Errno::EHOSTUNREACH on POST" do
+      url = "https://api.getgist.com/contacts"
+      stub_request(:post, url).to_raise(Errno::EHOSTUNREACH)
+
+      expect { transport.request(:post, "/contacts", body: {}) }.to raise_error(GistAPI::ConnectionError) do |error|
+        expect(error.cause).to be_a(Errno::EHOSTUNREACH)
+        expect(error.message).to eq("Errno::EHOSTUNREACH: #{error.cause.message}")
+      end
+      expect(pauses).to eq([])
+      expect(a_request(:post, url)).to have_been_made.once
+    end
+
+    it "wraps Net::HTTPBadResponse during a request as ConnectionError" do
+      url = "https://api.getgist.com/contacts"
+      stub_request(:post, url).to_raise(Net::HTTPBadResponse.new("bad response"))
+
+      expect { transport.request(:post, "/contacts", body: {}) }.to raise_error(GistAPI::ConnectionError) do |error|
+        expect(error.cause).to be_a(Net::HTTPBadResponse)
+      end
+      expect(pauses).to eq([])
+    end
+
+    it "wraps Zlib::DataError during a request as ConnectionError" do
+      url = "https://api.getgist.com/contacts"
+      stub_request(:post, url).to_raise(Zlib::DataError.new("data error"))
+
+      expect { transport.request(:post, "/contacts", body: {}) }.to raise_error(GistAPI::ConnectionError) do |error|
+        expect(error.cause).to be_a(Zlib::DataError)
+      end
+      expect(pauses).to eq([])
+    end
+
+    it "retries OpenSSL::SSL::SSLError during a request on GET" do
+      url = "https://api.getgist.com/teams"
+      stub_request(:get, url)
+        .to_raise(OpenSSL::SSL::SSLError.new("unexpected eof"))
+        .then.to_return(status: 200, body: JSON.generate("teams" => []))
+
+      result = transport.request(:get, "/teams")
+
+      expect(result).to eq("teams" => [])
+      expect(pauses.length).to eq(1)
+      expect(a_request(:get, url)).to have_been_made.twice
     end
 
     it "never pauses when max_retries is 0" do
@@ -431,6 +520,69 @@ RSpec.describe GistAPI::Transport do
       end
       expect(pauses.length).to eq(2)
       expect(a_request(:get, url)).to have_been_made.times(3)
+    end
+  end
+
+  describe "connections that close without a response" do
+    around do |example|
+      WebMock.allow_net_connect!
+      example.run
+    ensure
+      WebMock.disable_net_connect!(allow_localhost: false)
+    end
+
+    def start_closing_server
+      server = TCPServer.new("127.0.0.1", 0)
+      state = { count: 0, mutex: Mutex.new }
+      thread = Thread.new do
+        loop do
+          socket = server.accept
+          socket.gets("\r\n\r\n")
+          state[:mutex].synchronize { state[:count] += 1 }
+          socket.close
+        end
+      rescue IOError, Errno::EBADF
+        nil
+      end
+      port = server.addr[1]
+      cleanup = lambda do
+        server.close
+        thread.join(1)
+      end
+      [port, state, cleanup]
+    end
+
+    def connection_count(state)
+      state[:mutex].synchronize { state[:count] }
+    end
+
+    it "does not let Net::HTTP resend a DELETE" do
+      port, state, cleanup = start_closing_server
+      client = GistAPI::Client.new(
+        access_token: "t",
+        base_url: "http://127.0.0.1:#{port}",
+        max_retries: 0
+      )
+
+      expect { client.contacts.delete(1) }.to raise_error(GistAPI::ConnectionError)
+      expect(connection_count(state)).to eq(1)
+    ensure
+      cleanup&.call
+    end
+
+    it "retries a GET exactly max_retries times" do
+      port, state, cleanup = start_closing_server
+      allow_any_instance_of(GistAPI::Transport).to receive(:pause)
+      client = GistAPI::Client.new(
+        access_token: "t",
+        base_url: "http://127.0.0.1:#{port}",
+        max_retries: 2
+      )
+
+      expect { client.teams.list }.to raise_error(GistAPI::ConnectionError)
+      expect(connection_count(state)).to eq(3)
+    ensure
+      cleanup&.call
     end
   end
 end

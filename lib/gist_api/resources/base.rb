@@ -40,16 +40,22 @@ module GistAPI
       def require_id!(value, name = "id")
         raise ArgumentError, "#{name} is required" if value.nil? || value.to_s.strip.empty?
 
+        text = value.to_s
+        raise ArgumentError, "#{name} is invalid" if [".", ".."].include?(text)
+
         value
       end
 
       def attributes(hash, kwargs)
         raise ArgumentError, "attributes must be a Hash" unless hash.nil? || hash.is_a?(Hash)
 
-        merged = (hash || {}).merge(kwargs || {})
-        merged.each_with_object({}) do |(key, value), result|
+        result = (hash || {}).each_with_object({}) do |(key, value), stringified|
+          stringified[key.to_s] = value
+        end
+        (kwargs || {}).each do |key, value|
           result[key.to_s] = value
         end
+        result
       end
 
       def unwrap(body, envelope)

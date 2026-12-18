@@ -279,5 +279,67 @@ RSpec.describe GistAPI::List do
       expect(a_request(:get, page2_url)).to have_been_made.once
       expect(a_request(:get, page3_url)).to have_been_made.once
     end
+
+    it "stops auto-paging when a next link repeats earlier in the chain" do
+      page_a = "https://api.getgist.com/teams?page=2"
+      page_b = "https://api.getgist.com/teams?page=3"
+      stub_request(:get, "https://api.getgist.com/teams").to_return(
+        status: 200,
+        body: JSON.generate("teams" => [{ "id" => 1 }], "pages" => { "next" => page_a })
+      )
+      stub_request(:get, page_a).to_return(
+        status: 200,
+        body: JSON.generate("teams" => [{ "id" => 2 }], "pages" => { "next" => page_b })
+      )
+      stub_request(:get, page_b).to_return(
+        status: 200,
+        body: JSON.generate("teams" => [{ "id" => 3 }], "pages" => { "next" => page_a })
+      )
+
+      records = client.teams.list.auto_paging_each.to_a
+
+      expect(records).to eq([{ "id" => 1 }, { "id" => 2 }, { "id" => 3 }])
+      expect(a_request(:get, page_a)).to have_been_made.once
+      expect(a_request(:get, page_b)).to have_been_made.once
+    end
+
+    describe "pagination links on another host" do
+      {
+        "@evil.com/x" => "/@evil.com/x",
+        ".evil.com/x" => "/.evil.com/x",
+        "evil" => "/evil",
+        "x/../@evil.com" => "/x/../@evil.com",
+        "https://evil.com/teams?page=2" => "/teams?page=2",
+        "//evil.com/x" => "/x"
+      }.each do |link, expected_path|
+        it "requests #{link.inspect} only against base_url" do
+          target = "https://api.getgist.com#{expected_path}"
+          stub_request(:get, "https://api.getgist.com/teams").to_return(
+            status: 200,
+            body: JSON.generate("teams" => [{ "id" => 1 }], "pages" => { "next" => link })
+          )
+          stub_request(:get, target).to_return(
+            status: 200,
+            body: JSON.generate("teams" => [{ "id" => 2 }], "pages" => {})
+          )
+
+          page2 = client.teams.list.next_page
+
+          expect(page2.to_a).to eq([{ "id" => 2 }])
+          expect(a_request(:get, target)).to have_been_made.once
+        end
+      end
+
+      it "raises GistAPI::Error for an unparseable pagination link" do
+        stub_request(:get, "https://api.getgist.com/teams").to_return(
+          status: 200,
+          body: JSON.generate("teams" => [], "pages" => { "next" => "http://exa mple.com/teams" })
+        )
+
+        expect { client.teams.list.next_page }.to raise_error(GistAPI::Error) do |error|
+          expect(error.message).not_to include("tok")
+        end
+      end
+    end
   end
 end

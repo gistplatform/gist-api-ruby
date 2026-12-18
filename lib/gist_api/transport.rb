@@ -3,27 +3,27 @@
 module GistAPI
   # @api private
   class Transport
-    OPEN_TIMEOUT_ERRORS = [
-      Net::OpenTimeout,
-      Errno::ECONNREFUSED,
-      Errno::EHOSTUNREACH,
-      Errno::ENETUNREACH,
-      SocketError
-    ].freeze
-
-    GET_RETRY_ERRORS = [
-      Net::ReadTimeout,
-      Net::WriteTimeout,
-      Errno::ECONNRESET,
-      Errno::EPIPE,
-      EOFError
-    ].freeze
-
     RETRYABLE_SERVER_STATUSES = [502, 503, 504].freeze
+
+    class PhaseError < StandardError
+      attr_reader :original, :phase
+
+      def initialize(original, phase)
+        super(original.message)
+        @original = original
+        @phase = phase
+      end
+    end
+    private_constant :PhaseError
 
     def initialize(access_token:, base_url:, open_timeout:, read_timeout:, max_retries:)
       @access_token = access_token
       @base_url = base_url
+      base_uri = URI.parse(base_url)
+      @base_scheme = base_uri.scheme
+      @base_hostname = base_uri.hostname
+      @base_port = base_uri.port
+      @base_path = base_uri.path.to_s.chomp("/")
       @open_timeout = open_timeout
       @read_timeout = read_timeout
       @max_retries = max_retries
@@ -31,30 +31,23 @@ module GistAPI
 
     def request(method, path, query: nil, body: nil)
       full_path = build_path(path, query)
+      request_uri = "#{@base_path}#{full_path}"
       attempt = 0
       begin
-        perform_request(method, full_path, body)
+        perform_request(method, request_uri, body)
       rescue ApiError => e
         raise unless retryable_api_error?(method, e) && attempt < @max_retries
 
         pause(api_retry_delay(e, attempt))
         attempt += 1
         retry
-      rescue OpenSSL::SSL::SSLError => e
-        raise ConnectionError, format_error(e)
-      rescue *OPEN_TIMEOUT_ERRORS => e
-        raise ConnectionError, format_error(e) unless attempt < @max_retries
-
-        pause(connection_retry_delay(attempt))
-        attempt += 1
-        retry
-      rescue *GET_RETRY_ERRORS => e
-        if method == :get && attempt < @max_retries
+      rescue PhaseError => e
+        if retryable_phase_error?(method, e) && attempt < @max_retries
           pause(connection_retry_delay(attempt))
           attempt += 1
           retry
         end
-        raise ConnectionError, format_error(e)
+        raise ConnectionError, format_error(e.original), cause: e.original
       end
     end
 
@@ -62,8 +55,11 @@ module GistAPI
       uri = URI.parse(url)
       link_path = strip_base_path(uri.path.to_s)
       link_path = "/" if link_path.empty?
+      link_path = "/#{link_path}" unless link_path.start_with?("/")
       link_path = "#{link_path}?#{uri.query}" if uri.query && !uri.query.empty?
       request(:get, link_path)
+    rescue URI::InvalidURIError => e
+      raise Error, "Invalid pagination link: #{e.message}"
     end
 
     def inspect
@@ -72,15 +68,32 @@ module GistAPI
 
     private
 
-    def perform_request(method, path, body)
-      uri = URI.parse(@base_url + path)
-      http = Net::HTTP.new(uri.host, uri.port)
-      http.use_ssl = uri.scheme == "https"
+    def perform_request(method, request_uri, body)
+      http = Net::HTTP.new(@base_hostname, @base_port)
+      http.use_ssl = @base_scheme == "https"
       http.open_timeout = @open_timeout
       http.read_timeout = @read_timeout
-      request = build_request(method, uri.request_uri, body)
-      response = http.request(request)
-      handle_response(response)
+      http.max_retries = 0
+      request = build_request(method, request_uri, body)
+      started = false
+      begin
+        begin
+          http.start
+        rescue OpenSSL::SSL::SSLError => e
+          raise PhaseError.new(e, :connect_ssl)
+        rescue StandardError => e
+          raise PhaseError.new(e, :connect)
+        end
+        started = true
+        begin
+          response = http.request(request)
+        rescue StandardError => e
+          raise PhaseError.new(e, :request)
+        end
+        handle_response(response)
+      ensure
+        http.finish if started
+      end
     end
 
     def build_request(method, request_uri, body)
@@ -116,9 +129,12 @@ module GistAPI
     end
 
     def parse_success_body(status, headers, body)
-      return nil if body.nil? || body.to_s.strip.empty?
+      return nil if body.nil?
 
-      JSON.parse(body)
+      text = body.to_s.scrub
+      return nil if text.strip.empty?
+
+      JSON.parse(text)
     rescue JSON::ParserError
       raise ApiError.new(
         "Invalid JSON in response (HTTP #{status})",
@@ -152,13 +168,11 @@ module GistAPI
     end
 
     def strip_base_path(link_path)
-      base_path = URI.parse(@base_url).path.to_s
-      base_prefix = base_path.chomp("/")
-      return link_path if base_prefix.empty?
+      return link_path if @base_path.empty?
 
-      if link_path.start_with?("#{base_prefix}/")
-        link_path[base_prefix.length..]
-      elsif link_path == base_prefix
+      if link_path.start_with?("#{@base_path}/")
+        link_path[@base_path.length..]
+      elsif link_path == @base_path
         "/"
       else
         link_path
@@ -172,6 +186,14 @@ module GistAPI
       RETRYABLE_SERVER_STATUSES.include?(error.status)
     end
 
+    def retryable_phase_error?(method, error)
+      case error.phase
+      when :connect then true
+      when :request then method == :get
+      else false
+      end
+    end
+
     def api_retry_delay(error, attempt)
       if error.status == 429
         rate_limit_delay(error, attempt)
@@ -181,14 +203,16 @@ module GistAPI
     end
 
     def rate_limit_delay(error, attempt)
-      return [2**attempt, 10].min if error.reset_at.nil?
+      fallback = [2**attempt, 10].min
+      return fallback if error.reset_at.nil?
 
       delay = error.reset_at - Time.now
-      delay.clamp(0, 10)
+      delay <= 0 ? fallback : [delay, 10].min
     end
 
     def connection_retry_delay(attempt)
-      0.5 * (2**attempt) * (1 + (rand * 0.25))
+      base = [0.5 * (2**attempt), 10].min
+      [base * (1 + (rand * 0.25)), 10].min
     end
 
     def pause(seconds)

@@ -47,8 +47,9 @@ module GistAPI
     end
 
     def normalize_token(access_token)
-      token = access_token.to_s.strip.sub(/\Abearer\s+/i, "").strip
+      token = access_token.to_s.scrub.strip.sub(/\Abearer\s+/i, "").strip
       raise ArgumentError, "access_token is required" if token.empty?
+      raise ArgumentError, "access_token contains invalid characters" unless token.match?(/\A[\x21-\x7E]+\z/)
 
       token
     end
@@ -59,9 +60,16 @@ module GistAPI
       valid = uri.is_a?(URI::HTTP) && !uri.host.to_s.empty? && %w[http https].include?(uri.scheme)
       raise ArgumentError, "base_url must be an http(s) URL" unless valid
 
+      reject_unsafe_base_url!(uri)
       url
     rescue URI::InvalidURIError
       raise ArgumentError, "base_url must be an http(s) URL"
+    end
+
+    def reject_unsafe_base_url!(uri)
+      return unless uri.userinfo || uri.query || uri.fragment
+
+      raise ArgumentError, "base_url must be an http(s) URL without credentials, query or fragment"
     end
 
     def validate_options!(open_timeout, read_timeout, max_retries)

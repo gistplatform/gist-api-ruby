@@ -41,10 +41,19 @@ module GistAPI
       private
 
       def identifier_query!(email:, user_id:)
-        identifiers = [email, user_id].reject { |value| value.nil? || value.to_s.strip.empty? }
-        raise ArgumentError, "pass exactly one of email or user_id" unless identifiers.size == 1
+        require_identifier!("email", email)
+        require_identifier!("user_id", user_id)
+        provided = [email, user_id].compact
+        raise ArgumentError, "pass exactly one of email or user_id" unless provided.size == 1
 
-        email.nil? || email.to_s.strip.empty? ? { "user_id" => user_id } : { "email" => email }
+        email.nil? ? { "user_id" => user_id } : { "email" => email }
+      end
+
+      def require_identifier!(name, value)
+        return if value.nil?
+        return unless value.to_s.strip.empty?
+
+        raise ArgumentError, "#{name} must not be blank"
       end
     end
   end

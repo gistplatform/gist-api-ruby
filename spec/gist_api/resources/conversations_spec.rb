@@ -34,6 +34,23 @@ RSpec.describe GistAPI::Resources::Conversations do
       expect(list.to_a).to eq([])
       expect(list).to be_empty
     end
+
+    it "sends starting_after and order_by query params" do
+      stub_request(
+        :get,
+        "https://api.getgist.com/conversations?starting_after=abc&order_by=updated_at"
+      ).to_return(
+        status: 200,
+        body: JSON.generate("conversations" => [{ "id" => 2 }], "pages" => {})
+      )
+
+      list = client.conversations.list(starting_after: "abc", order_by: "updated_at")
+
+      expect(list.to_a).to eq([{ "id" => 2 }])
+      expect(
+        a_request(:get, "https://api.getgist.com/conversations?starting_after=abc&order_by=updated_at")
+      ).to have_been_made.once
+    end
   end
 
   describe "#find" do
@@ -93,6 +110,26 @@ RSpec.describe GistAPI::Resources::Conversations do
 
     it "raises ArgumentError for a nil id" do
       expect { client.conversations.update(nil, title: "x") }.to raise_error(ArgumentError, "id is required")
+    end
+
+    it "sends snooze state attributes" do
+      body = '{"state":"snoozed","snooze_until":1800000000,"teammate_id":9}'
+      stub_request(:patch, "https://api.getgist.com/conversations/5").with(body: body).to_return(
+        status: 200,
+        body: JSON.generate("conversation" => { "id" => 5, "state" => "snoozed" })
+      )
+
+      conversation = client.conversations.update(
+        5,
+        state: "snoozed",
+        snooze_until: 1_800_000_000,
+        teammate_id: 9
+      )
+
+      expect(conversation).to eq("id" => 5, "state" => "snoozed")
+      expect(
+        a_request(:patch, "https://api.getgist.com/conversations/5").with(body: body)
+      ).to have_been_made.once
     end
   end
 
@@ -155,6 +192,44 @@ RSpec.describe GistAPI::Resources::Conversations do
     it "raises ArgumentError for a blank id" do
       expect { client.conversations.reply("", body: "Hello") }.to raise_error(ArgumentError, "id is required")
     end
+
+    it "sends the keyword form as the message body" do
+      stub_request(:post, "https://api.getgist.com/conversations/5/messages").with(
+        body: '{"message_type":"note","body":"x"}'
+      ).to_return(status: 201, body: JSON.generate("message" => { "id" => 12 }))
+
+      expect(client.conversations.reply(5, message_type: "note", body: "x")).to eq("id" => 12)
+      expect(
+        a_request(:post, "https://api.getgist.com/conversations/5/messages")
+          .with(body: '{"message_type":"note","body":"x"}')
+      ).to have_been_made.once
+    end
+
+    it "sends a positional symbol-keyed Hash as the message body" do
+      stub_request(:post, "https://api.getgist.com/conversations/5/messages").with(
+        body: '{"message_type":"note","body":"x"}'
+      ).to_return(status: 201, body: JSON.generate("message" => { "id" => 12 }))
+
+      expect(client.conversations.reply(5, { message_type: "note", body: "x" })).to eq("id" => 12)
+      expect(
+        a_request(:post, "https://api.getgist.com/conversations/5/messages")
+          .with(body: '{"message_type":"note","body":"x"}')
+      ).to have_been_made.once
+    end
+
+    it "sends a positional string-keyed Hash as the message body" do
+      stub_request(:post, "https://api.getgist.com/conversations/5/messages").with(
+        body: '{"message_type":"note","body":"x"}'
+      ).to_return(status: 201, body: JSON.generate("message" => { "id" => 12 }))
+
+      expect(
+        client.conversations.reply(5, { "message_type" => "note", "body" => "x" })
+      ).to eq("id" => 12)
+      expect(
+        a_request(:post, "https://api.getgist.com/conversations/5/messages")
+          .with(body: '{"message_type":"note","body":"x"}')
+      ).to have_been_made.once
+    end
   end
 
   describe "#assign" do
@@ -172,6 +247,23 @@ RSpec.describe GistAPI::Resources::Conversations do
       expect(
         a_request(:patch, "https://api.getgist.com/conversations/5/assign")
           .with(body: { "teammate_id" => 9 }.to_json)
+      ).to have_been_made.once
+    end
+
+    it "merges a positional Hash with keyword attributes" do
+      stub_request(:patch, "https://api.getgist.com/conversations/5/assign").with(
+        body: '{"teammate_id":9,"assignee_id":3}'
+      ).to_return(
+        status: 200,
+        body: JSON.generate("conversation" => { "id" => 5, "assignee_id" => 3 })
+      )
+
+      conversation = client.conversations.assign(5, { "teammate_id" => 9 }, assignee_id: 3)
+
+      expect(conversation).to eq("id" => 5, "assignee_id" => 3)
+      expect(
+        a_request(:patch, "https://api.getgist.com/conversations/5/assign")
+          .with(body: '{"teammate_id":9,"assignee_id":3}')
       ).to have_been_made.once
     end
   end
