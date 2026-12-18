@@ -198,6 +198,28 @@ RSpec.describe GistAPI::Transport do
     end
   end
 
+  describe "#follow_link" do
+    it "sends a JSON body with POST" do
+      url = "https://api.getgist.com/conversations/search?page=2"
+      stub_request(:post, url).to_return(status: 200, body: JSON.generate("conversations" => []))
+
+      result = transport.follow_link(
+        "https://api.getgist.com/conversations/search?page=2",
+        method: :post,
+        body: { "filter_query" => [] },
+        expect: "conversations"
+      )
+
+      expect(result).to eq("conversations" => [])
+      expect(
+        a_request(:post, url).with(
+          body: JSON.generate("filter_query" => []),
+          headers: { "Content-Type" => "application/json" }
+        )
+      ).to have_been_made.once
+    end
+  end
+
   describe "retries" do
     it "retries a 429 on POST after one pause" do
       url = "https://api.getgist.com/contacts"

@@ -31,9 +31,11 @@ module GistAPI
         GistAPI::List.new(@transport, body, records_key)
       end
 
+      # Dots are encoded too: the API's router reads everything from a dot in a
+      # path segment as a format, so "a.b" would otherwise reach it as "a".
       def path(*segments)
         encoded = segments.map do |segment|
-          URI.encode_www_form_component(segment.to_s).gsub("+", "%20")
+          URI.encode_www_form_component(segment.to_s).gsub("+", "%20").gsub(".", "%2E")
         end
         "/#{encoded.join("/")}"
       end
@@ -43,6 +45,19 @@ module GistAPI
 
         text = value.to_s
         raise ArgumentError, "#{name} is invalid" if [".", ".."].include?(text)
+
+        value
+      end
+
+      def reject_lookup_params!(params, names, instead)
+        given = params.keys.map(&:to_s) & names
+        return if given.empty?
+
+        raise ArgumentError, "#{given.join(" and ")} looks up one record; use #{instead}"
+      end
+
+      def require_present!(name, value)
+        raise ArgumentError, "#{name} must not be blank" if value.nil? || value.to_s.strip.empty?
 
         value
       end

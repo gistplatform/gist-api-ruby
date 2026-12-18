@@ -124,6 +124,31 @@ RSpec.describe GistAPI::Client do
     end
   end
 
+  describe "#token_info" do
+    it "GETs /token/info and returns the whole body" do
+      body = { "workspace_id" => "abc", "token_type" => "api_key", "expires_in" => 0 }
+      stub_request(:get, "https://api.getgist.com/token/info").to_return(
+        status: 200,
+        body: JSON.generate(body)
+      )
+
+      result = client.token_info
+
+      expect(result).to eq(body)
+      expect(a_request(:get, "https://api.getgist.com/token/info")).to have_been_made.once
+    end
+
+    it "raises UnprocessableEntityError for an HTTP 200 errors body" do
+      stub_request(:get, "https://api.getgist.com/token/info").to_return(
+        status: 200,
+        body: JSON.generate("errors" => ["x"])
+      )
+
+      expect { client.token_info }.to raise_error(GistAPI::UnprocessableEntityError)
+      expect(a_request(:get, "https://api.getgist.com/token/info")).to have_been_made.once
+    end
+  end
+
   describe "requests" do
     it "sends Accept and User-Agent headers and no Content-Type on GET" do
       url = "https://api.getgist.com/teams"
@@ -163,6 +188,45 @@ RSpec.describe GistAPI::Client do
         expect(resource).to be_a(GistAPI::Resources::Base)
         expect(client.public_send(reader)).to equal(resource)
       end
+    end
+  end
+
+  describe "resource readers" do
+    it "exposes every resource" do
+      expected = {
+        companies: GistAPI::Resources::Companies,
+        company_properties: GistAPI::Resources::CompanyProperties,
+        contact_notes: GistAPI::Resources::Notes,
+        company_notes: GistAPI::Resources::Notes,
+        pipelines: GistAPI::Resources::Pipelines,
+        stages: GistAPI::Resources::Stages,
+        deals: GistAPI::Resources::Deals,
+        articles: GistAPI::Resources::Articles,
+        collections: GistAPI::Resources::Collections,
+        assets: GistAPI::Resources::Assets,
+        news_centers: GistAPI::Resources::NewsCenters,
+        news_items: GistAPI::Resources::NewsItems,
+        ecommerce: GistAPI::Resources::Ecommerce
+      }
+      expected.each do |reader, klass|
+        expect(client.public_send(reader)).to be_instance_of(klass)
+      end
+    end
+
+    it "exposes the seven ecommerce resources under client.ecommerce" do
+      expected = {
+        stores: GistAPI::Resources::EcommerceStores,
+        customers: GistAPI::Resources::EcommerceCustomers,
+        orders: GistAPI::Resources::EcommerceOrders,
+        products: GistAPI::Resources::EcommerceProducts,
+        variants: GistAPI::Resources::EcommerceVariants,
+        categories: GistAPI::Resources::EcommerceCategories,
+        carts: GistAPI::Resources::EcommerceCarts
+      }
+      expected.each do |reader, klass|
+        expect(client.ecommerce.public_send(reader)).to be_instance_of(klass)
+      end
+      expect(client.ecommerce.inspect).to eq("#<GistAPI::Resources::Ecommerce>")
     end
   end
 end

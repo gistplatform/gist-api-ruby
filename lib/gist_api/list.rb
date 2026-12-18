@@ -6,9 +6,11 @@ module GistAPI
   class List
     include Enumerable
 
-    def initialize(transport, body, records_key)
+    def initialize(transport, body, records_key, method: :get, request_body: nil)
       @transport = transport
       @records_key = records_key
+      @method = method
+      @request_body = request_body
       @records = extract_records(body, records_key)
       @pages = extract_pages(body)
     end
@@ -46,7 +48,7 @@ module GistAPI
     def next_page
       return nil unless next_page?
 
-      List.new(@transport, @transport.get_link(@pages["next"], expect: @records_key), @records_key)
+      fetch_page(@pages["next"])
     end
 
     def auto_paging_each(&block)
@@ -62,7 +64,7 @@ module GistAPI
         break if fetched_links.include?(link)
 
         fetched_links.add(link)
-        page = List.new(@transport, @transport.get_link(link, expect: @records_key), @records_key)
+        page = fetch_page(link)
       end
       self
     end
@@ -72,6 +74,11 @@ module GistAPI
     end
 
     private
+
+    def fetch_page(link)
+      body = @transport.follow_link(link, method: @method, body: @request_body, expect: @records_key)
+      List.new(@transport, body, @records_key, method: @method, request_body: @request_body)
+    end
 
     def extract_records(body, records_key)
       return [] unless body.is_a?(Hash)

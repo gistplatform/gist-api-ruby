@@ -24,9 +24,15 @@ Metrics/BlockLength:
 
 Metrics/AbcSize:
   Max: 30
+  Exclude:
+    - "script/**/*"
 
 Metrics/ClassLength:
   Max: 200
+  Exclude:
+    - "script/**/*"
+
+Metrics/ModuleLength:
   Exclude:
     - "script/**/*"
 

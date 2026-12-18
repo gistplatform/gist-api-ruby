@@ -1,9 +1,13 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
+require "stringio"
 require_relative "../lib/gist_api"
+require_relative "smoke_more"
 
 class Smoke
+  include SmokeMore
+
   class Skip < StandardError; end
 
   def initialize(client)
@@ -16,6 +20,8 @@ class Smoke
     @message_id = nil
     @smoke_tag_id = nil
     @conversation_tag_id = nil
+    @stamp = Time.now.to_i
+    @teammate_email = nil
   end
 
   def run
@@ -25,6 +31,7 @@ class Smoke
     check_pagination
     check_event
     check_conversations
+    check_more
     check_tags
     check_contact_delete
     check_errors
@@ -37,6 +44,7 @@ class Smoke
     teammates = step("teammates.list") { @client.teammates.list.to_a }
     teams = step("teams.list") { @client.teams.list.to_a }
     @teammate_id = find_first("teammates", teammates, @client.teammates)
+    @teammate_email = teammates&.first&.fetch("email", nil)
     find_first("teams", teams, @client.teams)
   end
 
