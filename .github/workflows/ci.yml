@@ -1,0 +1,51 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "4.0"
+          bundler-cache: true
+      - run: bundle exec rubocop
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby-version: ["2.7", "3.4", "4.0"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ matrix.ruby-version }}
+          bundler-cache: true
+      - run: bundle exec rspec
+
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "4.0"
+          bundler-cache: true
+      - run: gem build gist_api.gemspec
+      - name: Check packaged files
+        run: |
+          files="$(tar -xOf gist_api-*.gem data.tar.gz | tar -tzf -)"
+          echo "$files"
+          unexpected="$(echo "$files" | grep -Ev '^(lib/|README\.md$|CHANGELOG\.md$|LICENSE$)' || true)"
+          if [ -n "$unexpected" ]; then
+            echo "Unexpected files in the gem:"
+            echo "$unexpected"
+            exit 1
+          fi
