@@ -1,0 +1,300 @@
+# frozen_string_literal: true
+
+RSpec.describe GistAPI::Resources::Conversations do
+  let(:client) { GistAPI::Client.new(access_token: "tok") }
+
+  describe "#list" do
+    it "requests conversations with query params and returns a List" do
+      stub_request(:get, "https://api.getgist.com/conversations?status=open&page=2").to_return(
+        status: 200,
+        body: JSON.generate(
+          "conversations" => [{ "id" => 1, "status" => "open" }],
+          "pages" => {}
+        )
+      )
+
+      list = client.conversations.list(status: "open", page: 2)
+
+      expect(list).to be_a(GistAPI::List)
+      expect(list.to_a).to eq([{ "id" => 1, "status" => "open" }])
+      expect(
+        a_request(:get, "https://api.getgist.com/conversations?status=open&page=2")
+      ).to have_been_made.once
+    end
+
+    it "returns an empty List when conversations is an empty object" do
+      stub_request(:get, "https://api.getgist.com/conversations").to_return(
+        status: 200,
+        body: JSON.generate("conversations" => {})
+      )
+
+      list = client.conversations.list
+
+      expect(list).to be_a(GistAPI::List)
+      expect(list.to_a).to eq([])
+      expect(list).to be_empty
+    end
+  end
+
+  describe "#find" do
+    it "fetches a conversation by id and unwraps the conversation envelope" do
+      stub_request(:get, "https://api.getgist.com/conversations/5").to_return(
+        status: 200,
+        body: JSON.generate("conversation" => { "id" => 5, "title" => "Help" })
+      )
+
+      conversation = client.conversations.find(5)
+
+      expect(conversation).to eq("id" => 5, "title" => "Help")
+      expect(a_request(:get, "https://api.getgist.com/conversations/5")).to have_been_made.once
+    end
+
+    it "raises ArgumentError for a nil id" do
+      expect { client.conversations.find(nil) }.to raise_error(ArgumentError, "id is required")
+    end
+  end
+
+  describe "#create" do
+    it "posts the attributes and unwraps the conversation envelope" do
+      stub_request(:post, "https://api.getgist.com/conversations").with(
+        body: { "subject" => "Help" }.to_json
+      ).to_return(
+        status: 201,
+        body: JSON.generate("conversation" => { "id" => 3, "subject" => "Help" })
+      )
+
+      conversation = client.conversations.create(subject: "Help")
+
+      expect(conversation).to eq("id" => 3, "subject" => "Help")
+      expect(
+        a_request(:post, "https://api.getgist.com/conversations")
+          .with(body: { "subject" => "Help" }.to_json)
+      ).to have_been_made.once
+    end
+  end
+
+  describe "#update" do
+    it "patches the attributes and unwraps the conversation envelope" do
+      stub_request(:patch, "https://api.getgist.com/conversations/5").with(
+        body: { "title" => "Renamed" }.to_json
+      ).to_return(
+        status: 200,
+        body: JSON.generate("conversation" => { "id" => 5, "title" => "Renamed" })
+      )
+
+      conversation = client.conversations.update(5, title: "Renamed")
+
+      expect(conversation).to eq("id" => 5, "title" => "Renamed")
+      expect(
+        a_request(:patch, "https://api.getgist.com/conversations/5")
+          .with(body: { "title" => "Renamed" }.to_json)
+      ).to have_been_made.once
+    end
+
+    it "raises ArgumentError for a nil id" do
+      expect { client.conversations.update(nil, title: "x") }.to raise_error(ArgumentError, "id is required")
+    end
+  end
+
+  describe "#delete" do
+    it "deletes a conversation by id and unwraps the conversation envelope" do
+      stub_request(:delete, "https://api.getgist.com/conversations/5").to_return(
+        status: 200,
+        body: JSON.generate("conversation" => { "id" => 5, "deleted" => true })
+      )
+
+      result = client.conversations.delete(5)
+
+      expect(result).to eq("id" => 5, "deleted" => true)
+      expect(a_request(:delete, "https://api.getgist.com/conversations/5")).to have_been_made.once
+    end
+  end
+
+  describe "#messages" do
+    it "lists the messages of a conversation with query params" do
+      stub_request(:get, "https://api.getgist.com/conversations/5/messages?page=3").to_return(
+        status: 200,
+        body: JSON.generate(
+          "messages" => [{ "id" => 11, "body" => "Hi" }],
+          "pages" => {}
+        )
+      )
+
+      list = client.conversations.messages(5, page: 3)
+
+      expect(list).to be_a(GistAPI::List)
+      expect(list.to_a).to eq([{ "id" => 11, "body" => "Hi" }])
+      expect(
+        a_request(:get, "https://api.getgist.com/conversations/5/messages?page=3")
+      ).to have_been_made.once
+    end
+
+    it "raises ArgumentError for a nil id" do
+      expect { client.conversations.messages(nil) }.to raise_error(ArgumentError, "id is required")
+    end
+  end
+
+  describe "#reply" do
+    it "posts a message to the conversation and unwraps the message envelope" do
+      stub_request(:post, "https://api.getgist.com/conversations/5/messages").with(
+        body: { "body" => "Hello" }.to_json
+      ).to_return(
+        status: 201,
+        body: JSON.generate("message" => { "id" => 12, "body" => "Hello" })
+      )
+
+      message = client.conversations.reply(5, body: "Hello")
+
+      expect(message).to eq("id" => 12, "body" => "Hello")
+      expect(
+        a_request(:post, "https://api.getgist.com/conversations/5/messages")
+          .with(body: { "body" => "Hello" }.to_json)
+      ).to have_been_made.once
+    end
+
+    it "raises ArgumentError for a blank id" do
+      expect { client.conversations.reply("", body: "Hello") }.to raise_error(ArgumentError, "id is required")
+    end
+  end
+
+  describe "#assign" do
+    it "patches the assign endpoint and unwraps the conversation envelope" do
+      stub_request(:patch, "https://api.getgist.com/conversations/5/assign").with(
+        body: { "teammate_id" => 9 }.to_json
+      ).to_return(
+        status: 200,
+        body: JSON.generate("conversation" => { "id" => 5, "assignee_id" => 9 })
+      )
+
+      conversation = client.conversations.assign(5, teammate_id: 9)
+
+      expect(conversation).to eq("id" => 5, "assignee_id" => 9)
+      expect(
+        a_request(:patch, "https://api.getgist.com/conversations/5/assign")
+          .with(body: { "teammate_id" => 9 }.to_json)
+      ).to have_been_made.once
+    end
+  end
+
+  describe "#unassign" do
+    it "patches assign with a nil assignee_id overriding any given value" do
+      stub_request(:patch, "https://api.getgist.com/conversations/5/assign").with(
+        body: '{"teammate_id":9,"assignee_id":null}'
+      ).to_return(
+        status: 200,
+        body: JSON.generate("conversation" => { "id" => 5, "assignee_id" => nil })
+      )
+
+      conversation = client.conversations.unassign(5, teammate_id: 9, assignee_id: 3)
+
+      expect(conversation).to eq("id" => 5, "assignee_id" => nil)
+      expect(
+        a_request(:patch, "https://api.getgist.com/conversations/5/assign")
+          .with(body: '{"teammate_id":9,"assignee_id":null}')
+      ).to have_been_made.once
+    end
+  end
+
+  describe "#prioritize" do
+    it "patches the priority endpoint and unwraps the conversation envelope" do
+      stub_request(:patch, "https://api.getgist.com/conversations/5/priority").with(
+        body: { "priority" => "high" }.to_json
+      ).to_return(
+        status: 200,
+        body: JSON.generate("conversation" => { "id" => 5, "priority" => "high" })
+      )
+
+      conversation = client.conversations.prioritize(5, priority: "high")
+
+      expect(conversation).to eq("id" => 5, "priority" => "high")
+      expect(
+        a_request(:patch, "https://api.getgist.com/conversations/5/priority")
+          .with(body: { "priority" => "high" }.to_json)
+      ).to have_been_made.once
+    end
+  end
+
+  describe "#counts" do
+    it "fetches counts and unwraps the conversation_count envelope" do
+      stub_request(:get, "https://api.getgist.com/conversations/count").to_return(
+        status: 200,
+        body: JSON.generate("conversation_count" => { "open" => 4, "closed" => 2 })
+      )
+
+      result = client.conversations.counts
+
+      expect(result).to eq("open" => 4, "closed" => 2)
+      expect(a_request(:get, "https://api.getgist.com/conversations/count")).to have_been_made.once
+    end
+  end
+
+  describe "#team_counts" do
+    it "fetches team counts and unwraps the conversation_count envelope" do
+      stub_request(:get, "https://api.getgist.com/conversations/count/teams").to_return(
+        status: 200,
+        body: JSON.generate("conversation_count" => { "Support" => 3 })
+      )
+
+      result = client.conversations.team_counts
+
+      expect(result).to eq("Support" => 3)
+      expect(
+        a_request(:get, "https://api.getgist.com/conversations/count/teams")
+      ).to have_been_made.once
+    end
+  end
+
+  describe "#teammate_counts" do
+    it "fetches teammate counts and unwraps the conversation_count envelope" do
+      stub_request(:get, "https://api.getgist.com/conversations/count/teammates").to_return(
+        status: 200,
+        body: JSON.generate("conversation_count" => { "Ada" => 5 })
+      )
+
+      result = client.conversations.teammate_counts
+
+      expect(result).to eq("Ada" => 5)
+      expect(
+        a_request(:get, "https://api.getgist.com/conversations/count/teammates")
+      ).to have_been_made.once
+    end
+  end
+
+  describe "#tag" do
+    it "posts tags to the conversation and returns the whole body" do
+      stub_request(:post, "https://api.getgist.com/conversations/5/tags").with(
+        body: { "tags" => ["billing"] }.to_json
+      ).to_return(
+        status: 200,
+        body: JSON.generate("tags" => [{ "id" => 1, "name" => "billing" }])
+      )
+
+      result = client.conversations.tag(5, tags: ["billing"])
+
+      expect(result).to eq("tags" => [{ "id" => 1, "name" => "billing" }])
+      expect(
+        a_request(:post, "https://api.getgist.com/conversations/5/tags")
+          .with(body: { "tags" => ["billing"] }.to_json)
+      ).to have_been_made.once
+    end
+  end
+
+  describe "#untag" do
+    it "deletes tags with a JSON body and returns the whole body" do
+      stub_request(:delete, "https://api.getgist.com/conversations/5/tags").with(
+        body: '{"message_id":1,"tag_id":2}'
+      ).to_return(
+        status: 200,
+        body: JSON.generate("tags" => [])
+      )
+
+      result = client.conversations.untag(5, message_id: 1, tag_id: 2)
+
+      expect(result).to eq("tags" => [])
+      expect(
+        a_request(:delete, "https://api.getgist.com/conversations/5/tags")
+          .with(body: '{"message_id":1,"tag_id":2}')
+      ).to have_been_made.once
+    end
+  end
+end
