@@ -81,23 +81,45 @@ RSpec.describe GistAPI::List do
       ).to be(true)
     end
 
-    it "fetches next_page through transport.get_link and keeps the records key" do
+    it "fetches next_page through transport.follow_link and keeps the records key" do
       link = "https://api.getgist.com/teams?page=2"
       current = described_class.new(
         transport,
         { "teams" => [{ "id" => 1 }], "pages" => { "next" => link } },
         "teams"
       )
-      allow(transport).to receive(:get_link).with(link, expect: "teams").and_return(
-        "teams" => [{ "id" => 2 }],
-        "pages" => {}
-      )
+      allow(transport).to receive(:follow_link)
+        .with(link, method: :get, body: nil, expect: "teams")
+        .and_return(
+          "teams" => [{ "id" => 2 }],
+          "pages" => {}
+        )
 
       following = current.next_page
 
       expect(following).to be_a(described_class)
       expect(following.to_a).to eq([{ "id" => 2 }])
       expect(following.next_page?).to be(false)
+    end
+
+    it "passes the method and request body when following pages" do
+      link = "https://api.getgist.com/teams?page=2"
+      current = described_class.new(
+        transport,
+        { "teams" => [{ "id" => 1 }], "pages" => { "next" => link } },
+        "teams",
+        method: :post,
+        request_body: { "a" => 1 }
+      )
+      allow(transport).to receive(:follow_link)
+        .with(link, method: :post, body: { "a" => 1 }, expect: "teams")
+        .and_return("teams" => [{ "id" => 2 }], "pages" => {})
+
+      following = current.next_page
+
+      expect(following.to_a).to eq([{ "id" => 2 }])
+      expect(transport).to have_received(:follow_link)
+        .with(link, method: :post, body: { "a" => 1 }, expect: "teams").once
     end
 
     it "inspects only size and next_page?" do
@@ -126,10 +148,12 @@ RSpec.describe GistAPI::List do
           "teams" => [{ "id" => 4 }],
           "pages" => {}
         }
-        allow(transport).to receive(:get_link).with("https://api.getgist.com/teams?page=2",
-                                                    expect: "teams").and_return(page2)
-        allow(transport).to receive(:get_link).with("https://api.getgist.com/teams?page=3",
-                                                    expect: "teams").and_return(page3)
+        allow(transport).to receive(:follow_link)
+          .with("https://api.getgist.com/teams?page=2", method: :get, body: nil, expect: "teams")
+          .and_return(page2)
+        allow(transport).to receive(:follow_link)
+          .with("https://api.getgist.com/teams?page=3", method: :get, body: nil, expect: "teams")
+          .and_return(page3)
 
         list = described_class.new(transport, page1, "teams")
         seen = []
@@ -144,8 +168,9 @@ RSpec.describe GistAPI::List do
           "pages" => { "next" => "https://api.getgist.com/teams?page=2" }
         }
         page2 = { "teams" => [{ "id" => 2 }], "pages" => {} }
-        allow(transport).to receive(:get_link).with("https://api.getgist.com/teams?page=2",
-                                                    expect: "teams").and_return(page2)
+        allow(transport).to receive(:follow_link)
+          .with("https://api.getgist.com/teams?page=2", method: :get, body: nil, expect: "teams")
+          .and_return(page2)
 
         list = described_class.new(transport, page1, "teams")
 
@@ -157,7 +182,8 @@ RSpec.describe GistAPI::List do
         link = "https://api.getgist.com/teams?page=2"
         page1 = { "teams" => [{ "id" => 1 }], "pages" => { "next" => link } }
         page2 = { "teams" => [{ "id" => 2 }], "pages" => { "next" => link } }
-        allow(transport).to receive(:get_link).with(link, expect: "teams").once.and_return(page2)
+        allow(transport).to receive(:follow_link)
+          .with(link, method: :get, body: nil, expect: "teams").once.and_return(page2)
 
         list = described_class.new(transport, page1, "teams")
         records = list.auto_paging_each.to_a

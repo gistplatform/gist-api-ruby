@@ -2,6 +2,7 @@
 
 require "net/http"
 require "json"
+require "securerandom"
 require "uri"
 
 require_relative "gist_api/version"

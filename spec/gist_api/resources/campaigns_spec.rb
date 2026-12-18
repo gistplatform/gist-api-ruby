@@ -67,11 +67,49 @@ RSpec.describe GistAPI::Resources::Campaigns do
     end
   end
 
+  describe "#unsubscribe" do
+    it "posts attributes with the campaign id and unsubscribed true, returning the whole body" do
+      response_body = { "id" => 3, "email" => "a@example.com", "unsubscribed" => true }
+      expected_body = '{"email":"a@example.com","id":3,"unsubscribed":true}'
+      stub_request(:post, "https://api.getgist.com/campaigns")
+        .with(body: expected_body)
+        .to_return(status: 200, body: JSON.generate(response_body))
+
+      result = client.campaigns.unsubscribe(3, email: "a@example.com")
+
+      expect(result).to eq(response_body)
+      expect(
+        a_request(:post, "https://api.getgist.com/campaigns").with(body: expected_body)
+      ).to have_been_made.once
+    end
+
+    it "forces the id and unsubscribed over caller-supplied values" do
+      expected_body = '{"email":"a@example.com","id":3,"unsubscribed":true}'
+      stub_request(:post, "https://api.getgist.com/campaigns")
+        .with(body: expected_body)
+        .to_return(status: 200, body: JSON.generate("id" => 3))
+
+      result = client.campaigns.unsubscribe(
+        3,
+        { "email" => "a@example.com", "id" => 999, "unsubscribed" => false }
+      )
+
+      expect(result).to eq("id" => 3)
+      expect(
+        a_request(:post, "https://api.getgist.com/campaigns").with(body: expected_body)
+      ).to have_been_made.once
+    end
+  end
+
   describe "id validation" do
     it "raises ArgumentError for nil or blank ids" do
       expect { client.campaigns.find(nil) }.to raise_error(ArgumentError, "id is required")
       expect { client.campaigns.find(" ") }.to raise_error(ArgumentError, "id is required")
       expect { client.campaigns.subscribe(nil, email: "a@x.com") }
+        .to raise_error(ArgumentError, "id is required")
+      expect { client.campaigns.unsubscribe(nil, email: "a@x.com") }
+        .to raise_error(ArgumentError, "id is required")
+      expect { client.campaigns.unsubscribe(" ", email: "a@x.com") }
         .to raise_error(ArgumentError, "id is required")
     end
   end

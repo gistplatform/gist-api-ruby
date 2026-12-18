@@ -44,6 +44,10 @@ module GistAPI
       "#<#{self.class} base_url=#{@base_url.inspect}>"
     end
 
+    def token_info
+      @transport.request(:get, "/token/info", expect: "workspace_id")
+    end
+
     private
 
     def build_resources

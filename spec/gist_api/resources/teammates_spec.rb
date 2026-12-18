@@ -56,4 +56,28 @@ RSpec.describe GistAPI::Resources::Teammates do
       expect(a_request(:get, "https://api.getgist.com/teammates/a%2Fb")).to have_been_made.once
     end
   end
+
+  describe "#find_by" do
+    it "fetches a teammate by email and unwraps the teammate envelope" do
+      stub_request(:get, "https://api.getgist.com/teammates?email=a%40example.com").to_return(
+        status: 200,
+        body: JSON.generate("teammate" => { "id" => 5, "email" => "a@example.com" })
+      )
+
+      teammate = teammates.find_by(email: "a@example.com")
+
+      expect(teammate).to eq("id" => 5, "email" => "a@example.com")
+      expect(
+        a_request(:get, "https://api.getgist.com/teammates?email=a%40example.com")
+      ).to have_been_made.once
+    end
+
+    it "raises ArgumentError for a blank email" do
+      [nil, "", "   "].each do |email|
+        expect { teammates.find_by(email: email) }
+          .to raise_error(ArgumentError, "email must not be blank")
+      end
+      expect(a_request(:get, %r{\Ahttps://api\.getgist\.com/teammates})).not_to have_been_made
+    end
+  end
 end

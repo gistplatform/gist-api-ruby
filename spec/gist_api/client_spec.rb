@@ -124,6 +124,31 @@ RSpec.describe GistAPI::Client do
     end
   end
 
+  describe "#token_info" do
+    it "GETs /token/info and returns the whole body" do
+      body = { "workspace_id" => "abc", "token_type" => "api_key", "expires_in" => 0 }
+      stub_request(:get, "https://api.getgist.com/token/info").to_return(
+        status: 200,
+        body: JSON.generate(body)
+      )
+
+      result = client.token_info
+
+      expect(result).to eq(body)
+      expect(a_request(:get, "https://api.getgist.com/token/info")).to have_been_made.once
+    end
+
+    it "raises UnprocessableEntityError for an HTTP 200 errors body" do
+      stub_request(:get, "https://api.getgist.com/token/info").to_return(
+        status: 200,
+        body: JSON.generate("errors" => ["x"])
+      )
+
+      expect { client.token_info }.to raise_error(GistAPI::UnprocessableEntityError)
+      expect(a_request(:get, "https://api.getgist.com/token/info")).to have_been_made.once
+    end
+  end
+
   describe "requests" do
     it "sends Accept and User-Agent headers and no Content-Type on GET" do
       url = "https://api.getgist.com/teams"

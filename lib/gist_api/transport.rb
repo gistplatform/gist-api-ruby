@@ -2,7 +2,65 @@
 
 module GistAPI
   # @api private
+  module RequestSupport
+    private
+
+    def build_request(method, request_uri, body, multipart)
+      headers = base_headers
+      if multipart
+        boundary = "GistAPI-#{SecureRandom.hex(16)}"
+        headers["Content-Type"] = "multipart/form-data; boundary=#{boundary}"
+        request = net_request_class(method).new(request_uri, headers)
+        request.body = multipart_body(multipart, boundary)
+        request["Content-Length"] = request.body.bytesize.to_s
+      else
+        headers["Content-Type"] = "application/json" unless body.nil?
+        request = net_request_class(method).new(request_uri, headers)
+        request.body = JSON.generate(body) unless body.nil?
+      end
+      request
+    end
+
+    def base_headers
+      {
+        "Authorization" => "Bearer #{@access_token}",
+        "Accept" => "application/json",
+        "User-Agent" => "gist_api/#{GistAPI::VERSION} ruby/#{RUBY_VERSION}"
+      }
+    end
+
+    def multipart_body(multipart, boundary)
+      filename = sanitize_filename(multipart[:filename])
+      body = String.new(encoding: Encoding::BINARY)
+      body << "--#{boundary}\r\n".b
+      body << "Content-Disposition: form-data; name=\"#{multipart[:field]}\"; " \
+              "filename=\"#{filename}\"\r\n".b
+      body << "Content-Type: #{multipart[:content_type]}\r\n\r\n".b
+      body << multipart[:data].to_s.b
+      body << "\r\n--#{boundary}--\r\n".b
+      body
+    end
+
+    def sanitize_filename(filename)
+      filename.to_s.delete("\r\n").gsub('"', "%22").gsub("\\", "%5C")
+    end
+
+    def net_request_class(method)
+      case method
+      when :get then Net::HTTP::Get
+      when :post then Net::HTTP::Post
+      when :patch then Net::HTTP::Patch
+      when :delete then Net::HTTP::Delete
+      else
+        raise ArgumentError, "unsupported HTTP method: #{method.inspect}"
+      end
+    end
+  end
+
+  # @api private
   class Transport
+    include RequestSupport
+
     RETRYABLE_SERVER_STATUSES = [502, 503, 504].freeze
 
     class PhaseError < StandardError
@@ -32,12 +90,14 @@ module GistAPI
     # expect: the key a successful body must have. A 2xx body without it that has
     # a non-empty "errors" raises UnprocessableEntityError (the API sends some
     # failures with HTTP 200).
-    def request(method, path, query: nil, body: nil, expect: nil)
+    def request(method, path, query: nil, body: nil, expect: nil, multipart: nil)
+      raise ArgumentError, "body must be nil when multipart is given" unless multipart.nil? || body.nil?
+
       full_path = build_path(path, query)
       request_uri = "#{@base_path}#{full_path}"
       attempt = 0
       begin
-        perform_request(method, request_uri, body, expect)
+        perform_request(method, request_uri, body, expect, multipart)
       rescue ApiError => e
         raise unless retryable_api_error?(method, e) && attempt < @max_retries
 
@@ -55,6 +115,10 @@ module GistAPI
     end
 
     def get_link(url, expect: nil)
+      follow_link(url, expect: expect)
+    end
+
+    def follow_link(url, method: :get, body: nil, expect: nil)
       uri = URI.parse(url)
       raise Error, "Invalid pagination link: #{url}" unless http_link?(uri)
 
@@ -62,7 +126,7 @@ module GistAPI
       link_path = "/" if link_path.empty?
       link_path = "/#{link_path}" unless link_path.start_with?("/")
       link_path = "#{link_path}?#{uri.query}" if uri.query && !uri.query.empty?
-      request(:get, link_path, expect: expect)
+      request(method, link_path, body: body, expect: expect)
     rescue URI::Error => e
       raise Error, "Invalid pagination link: #{e.message}"
     end
@@ -73,13 +137,13 @@ module GistAPI
 
     private
 
-    def perform_request(method, request_uri, body, expect)
+    def perform_request(method, request_uri, body, expect, multipart)
       http = Net::HTTP.new(@base_hostname, @base_port)
       http.use_ssl = @base_scheme == "https"
       http.open_timeout = @open_timeout
       http.read_timeout = @read_timeout
       http.max_retries = 0
-      request = build_request(method, request_uri, body)
+      request = build_request(method, request_uri, body, multipart)
       started = false
       begin
         begin
@@ -111,29 +175,6 @@ module GistAPI
       return false if uri.opaque
 
       uri.scheme.nil? || %w[http https].include?(uri.scheme.downcase)
-    end
-
-    def build_request(method, request_uri, body)
-      headers = {
-        "Authorization" => "Bearer #{@access_token}",
-        "Accept" => "application/json",
-        "User-Agent" => "gist_api/#{GistAPI::VERSION} ruby/#{RUBY_VERSION}"
-      }
-      headers["Content-Type"] = "application/json" unless body.nil?
-      request = net_request_class(method).new(request_uri, headers)
-      request.body = JSON.generate(body) unless body.nil?
-      request
-    end
-
-    def net_request_class(method)
-      case method
-      when :get then Net::HTTP::Get
-      when :post then Net::HTTP::Post
-      when :patch then Net::HTTP::Patch
-      when :delete then Net::HTTP::Delete
-      else
-        raise ArgumentError, "unsupported HTTP method: #{method.inspect}"
-      end
     end
 
     def handle_response(response, expect)

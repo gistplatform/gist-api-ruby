@@ -53,6 +53,164 @@ RSpec.describe GistAPI::Resources::Conversations do
     end
   end
 
+  describe "#search" do
+    it "POSTs the filter_query with query params and returns a List" do
+      filter = [{ "field" => "state", "operator" => "=", "value" => "open" }]
+      stub_request(:post, "https://api.getgist.com/conversations/search?per_page=1")
+        .with(body: JSON.generate("filter_query" => filter))
+        .to_return(
+          status: 200,
+          body: JSON.generate("conversations" => [{ "id" => 1 }], "pages" => {})
+        )
+
+      list = client.conversations.search(filter, per_page: 1)
+
+      expect(list).to be_a(GistAPI::List)
+      expect(list.to_a).to eq([{ "id" => 1 }])
+      expect(
+        a_request(:post, "https://api.getgist.com/conversations/search?per_page=1")
+          .with(body: JSON.generate("filter_query" => filter))
+      ).to have_been_made.once
+    end
+
+    it "sends an empty filter_query array when none is given" do
+      stub_request(:post, "https://api.getgist.com/conversations/search")
+        .with(body: '{"filter_query":[]}')
+        .to_return(status: 200, body: JSON.generate("conversations" => [], "pages" => {}))
+
+      client.conversations.search
+
+      expect(
+        a_request(:post, "https://api.getgist.com/conversations/search").with(body: '{"filter_query":[]}')
+      ).to have_been_made.once
+    end
+
+    it "POSTs the same body when following pages.next" do
+      filter = [{ "field" => "state", "operator" => "=", "value" => "open" }]
+      next_url = "https://api.getgist.com/conversations/search?page=2&per_page=1"
+      stub_request(:post, "https://api.getgist.com/conversations/search?per_page=1")
+        .with(body: JSON.generate("filter_query" => filter))
+        .to_return(
+          status: 200,
+          body: JSON.generate(
+            "conversations" => [{ "id" => 1 }],
+            "pages" => { "next" => next_url }
+          )
+        )
+      stub_request(:post, next_url)
+        .with(body: JSON.generate("filter_query" => filter))
+        .to_return(
+          status: 200,
+          body: JSON.generate("conversations" => [{ "id" => 2 }], "pages" => {})
+        )
+
+      page1 = client.conversations.search(filter, per_page: 1)
+      page2 = page1.next_page
+
+      expect(page2).to be_a(GistAPI::List)
+      expect(page2.to_a).to eq([{ "id" => 2 }])
+      expect(
+        a_request(:post, next_url).with(body: JSON.generate("filter_query" => filter))
+      ).to have_been_made.once
+    end
+
+    it "auto-pages search results over POST" do
+      filter = [{ "field" => "state", "operator" => "=", "value" => "open" }]
+      next_url = "https://api.getgist.com/conversations/search?page=2&per_page=1"
+      stub_request(:post, "https://api.getgist.com/conversations/search?per_page=1")
+        .with(body: JSON.generate("filter_query" => filter))
+        .to_return(
+          status: 200,
+          body: JSON.generate(
+            "conversations" => [{ "id" => 1 }],
+            "pages" => { "next" => next_url }
+          )
+        )
+      stub_request(:post, next_url)
+        .with(body: JSON.generate("filter_query" => filter))
+        .to_return(
+          status: 200,
+          body: JSON.generate("conversations" => [{ "id" => 2 }], "pages" => {})
+        )
+
+      records = client.conversations.search(filter, per_page: 1).auto_paging_each.to_a
+
+      expect(records).to eq([{ "id" => 1 }, { "id" => 2 }])
+    end
+
+    it "follows a cursor link with starting_after and posts the same body" do
+      next_url = "https://api.getgist.com/conversations/search?starting_after=xyz"
+      stub_request(:post, "https://api.getgist.com/conversations/search").to_return(
+        status: 200,
+        body: JSON.generate(
+          "conversations" => [{ "id" => 1 }],
+          "pages" => { "next" => next_url }
+        )
+      )
+      stub_request(:post, next_url).with(body: '{"filter_query":[]}').to_return(
+        status: 200,
+        body: JSON.generate("conversations" => [{ "id" => 2 }], "pages" => {})
+      )
+
+      page2 = client.conversations.search.next_page
+
+      expect(page2.to_a).to eq([{ "id" => 2 }])
+      expect(
+        a_request(:post, "https://api.getgist.com/conversations/search")
+          .with(query: { "starting_after" => "xyz" }, body: '{"filter_query":[]}')
+      ).to have_been_made.once
+    end
+
+    it "posts another host's next link against api.getgist.com" do
+      stub_request(:post, "https://api.getgist.com/conversations/search").to_return(
+        status: 200,
+        body: JSON.generate(
+          "conversations" => [{ "id" => 1 }],
+          "pages" => { "next" => "https://evil.example/conversations/search?page=2" }
+        )
+      )
+      stub_request(:post, "https://api.getgist.com/conversations/search?page=2")
+        .with(body: '{"filter_query":[]}')
+        .to_return(
+          status: 200,
+          body: JSON.generate("conversations" => [{ "id" => 2 }], "pages" => {})
+        )
+
+      page2 = client.conversations.search.next_page
+
+      expect(page2.to_a).to eq([{ "id" => 2 }])
+      expect(
+        a_request(:post, "https://api.getgist.com/conversations/search").with(query: { "page" => "2" })
+      ).to have_been_made.once
+      expect(a_request(:post, %r{\Ahttps://evil\.example/})).not_to have_been_made
+    end
+
+    it "does not retry a 503 on search" do
+      allow_any_instance_of(GistAPI::Transport).to receive(:pause)
+      url = "https://api.getgist.com/conversations/search"
+      stub_request(:post, url).to_return(
+        status: 503,
+        body: JSON.generate("status" => "error", "errors" => "Unavailable")
+      )
+
+      expect { client.conversations.search }.to raise_error(GistAPI::ServerError)
+      expect(a_request(:post, url)).to have_been_made.once
+    end
+
+    it "returns an empty List when conversations is an empty object" do
+      stub_request(:post, "https://api.getgist.com/conversations/search").to_return(
+        status: 200,
+        body: JSON.generate("conversations" => {})
+      )
+
+      list = client.conversations.search
+
+      expect(list).to be_a(GistAPI::List)
+      expect(list).to be_empty
+      expect(list.to_a).to eq([])
+    end
+  end
+
   describe "#find" do
     it "fetches a conversation by id and unwraps the conversation envelope" do
       stub_request(:get, "https://api.getgist.com/conversations/5").to_return(

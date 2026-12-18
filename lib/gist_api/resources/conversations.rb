@@ -7,6 +7,14 @@ module GistAPI
         list_at("/conversations", params, "conversations")
       end
 
+      def search(filter_query = nil, **params)
+        body = { "filter_query" => filter_query.nil? ? [] : filter_query }
+        response = @transport.request(
+          :post, "/conversations/search", query: params, body: body, expect: "conversations"
+        )
+        GistAPI::List.new(@transport, response, "conversations", method: :post, request_body: body)
+      end
+
       def find(id)
         http_get(path("conversations", require_id!(id)), envelope: "conversation")
       end
