@@ -124,7 +124,12 @@ client.conversations.reply(
   from: { type: "teammate", teammate_id: 9 },
   body: "Hi Ada!"
 )
-client.conversations.reply(id, message_type: "note", body: "Follow up next week")
+client.conversations.reply(
+  id,
+  message_type: "note",
+  from: { type: "teammate", teammate_id: 9 },
+  body: "Follow up next week"
+)
 
 # Assignment and priority
 client.conversations.assign(id, teammate_id: 9, assignee_id: 9, assignee_type: "teammate")
