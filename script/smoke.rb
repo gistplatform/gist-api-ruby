@@ -105,9 +105,8 @@ class Smoke
       )
     end
     step("conversations.note") do
-      @client.conversations.reply(
-        conversation_id!, message_type: "note", from: { type: "teammate", teammate_id: teammate_id! }, body: "Smoke note"
-      )
+      note_from = { type: "teammate", teammate_id: teammate_id! }
+      @client.conversations.reply(conversation_id!, message_type: "note", from: note_from, body: "Smoke note")
     end
     step("conversations.assign") do
       id = conversation_id!
