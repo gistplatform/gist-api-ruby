@@ -400,8 +400,6 @@ client.collections.delete("getting-started") # => {"message"=>…}
 ```
 
 Until the API is fixed:
-- `articles.list` without `status` returns only drafts; pass `status: "published"` for published articles.
-- `articles.list(collection_id: …)` raises `GistAPI::ServerError` (`500`).
 - The page links of `articles.search` drop `search_text`, so `next_page` returns unfiltered results. Pass `page:` yourself.
 
 ## Assets
