@@ -26,6 +26,7 @@ module GistAPI
                 :collections,
                 :help_center,
                 :article_redirects,
+                :ideas,
                 :ticket_types,
                 :ticket_states,
                 :tickets,
@@ -86,6 +87,7 @@ module GistAPI
       @collections = Resources::Collections.new(@transport)
       @help_center = Resources::HelpCenter.new(@transport)
       @article_redirects = Resources::ArticleRedirects.new(@transport)
+      @ideas = Resources::Ideas.new(@transport)
       @ticket_types = Resources::TicketTypes.new(@transport)
       @ticket_states = Resources::TicketStates.new(@transport)
       @tickets = Resources::Tickets.new(@transport)

@@ -1,6 +1,6 @@
 # gist_api
 
-A dependency-free Ruby client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles, collections, help center contents and article redirects, tickets, news, file uploads and ecommerce.
+A dependency-free Ruby client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles, collections, help center contents and article redirects, ideas, tickets, news, file uploads and ecommerce.
 
 ## Installation
 
@@ -71,6 +71,7 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `tags` | Yes |
 | `teams`, `teammates` | Yes |
 | `ticket_types`, `ticket_states`, `tickets` | Yes, with `read_tickets` for reads (including private notes) and `write_tickets` for writes (including notes, assignment, status, link/unlink, share and delete; customer `tickets.create` also needs `write_conversations`) |
+| `ideas` | Yes, with `read_ideas` for list/find, `write_ideas` for create/update and `publish_feedback` for status preview/change |
 | `client.token_info` | Yes, with any valid token |
 | Everything else: `events.track`, subscription types, segments, forms, campaigns, companies, company properties, notes, deals, pipelines, stages, articles, collections, `help_center`, article redirects, assets, news, ecommerce | No: API key only |
 
@@ -439,6 +440,28 @@ client.article_redirects.delete(8) # => {"id"=>8, "deleted"=>true}
 ```
 
 These endpoints require a workspace API key; OAuth tokens are rejected. Read-only keys can list and find redirects but cannot create, update or delete them. `update` accepts only destination fields (`target_type`, `target_id`, `anchor`), and `delete` returns the whole `{"id", "deleted"}` body rather than a wrapped redirect.
+
+## Ideas
+
+```ruby
+# List visible ideas with optional q/status filters and paging (default per_page 50, max 60)
+ideas = client.ideas.list(q: "export report", status: "open", page: 1, per_page: 20)
+ideas.each { |idea| puts idea["title"] }
+ideas.pages
+ideas.next_page
+
+# Find, create and update ideas (flat title/description only)
+client.ideas.find(42)
+client.ideas.create(title: "Export reports as CSV", description: "Download the filtered report.")
+client.ideas.update(42, title: "Export filtered reports as CSV", description: nil)
+
+# Preview a status change first. Preview returns review without writing and takes no post version.
+preview = client.ideas.status_preview(42, status: "in_progress", update_both: false)
+# After checking the preview, explicitly submit the same fields with its review.
+client.ideas.change_status(42, status: "in_progress", update_both: false, review: preview["review"])
+```
+
+`ideas.list` and `ideas.find` require the `read_ideas` OAuth scope or a workspace API key (read-only keys can read). `ideas.create` and `ideas.update` require `write_ideas` or a full workspace API key; `ideas.status_preview` and `ideas.change_status` require `publish_feedback` or a full workspace API key (read-only keys get `403`). `ideas.list` returns a `GistAPI::List` of visible ideas with `total_count` and `pages`; filters are `q` and `status` and page links retain them. `title` is required to create and trimmed by the server; explicit `nil` clears `description` on update while omission keeps it. Status calls use the idea id throughout, never a post id or post `version`: preview returns `review` without changing data, and `change_status` requires repeating `status`, the optional `update_both` boolean (explicit `false` is preserved) and the caller-approved `review`. A stale review raises a `409` plain `GistAPI::ApiError`; preview again and ask the caller before submitting a fresh change (the gem never refreshes or resubmits it). `update_both: true` needs a linked published post with sync disabled. Writes are not retried after an uncertain delivery, read timeout, reset or 5xx.
 
 ## Tickets
 
