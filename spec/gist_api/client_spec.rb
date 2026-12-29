@@ -206,6 +206,8 @@ RSpec.describe GistAPI::Client do
         help_center: GistAPI::Resources::HelpCenter,
         article_redirects: GistAPI::Resources::ArticleRedirects,
         ideas: GistAPI::Resources::Ideas,
+        boards: GistAPI::Resources::Boards,
+        roadmap: GistAPI::Resources::Roadmap,
         ticket_types: GistAPI::Resources::TicketTypes,
         ticket_states: GistAPI::Resources::TicketStates,
         tickets: GistAPI::Resources::Tickets,

@@ -29,6 +29,8 @@ module GistAPI
                 :ideas,
                 :idea_issues,
                 :insights,
+                :boards,
+                :roadmap,
                 :ticket_types,
                 :ticket_states,
                 :tickets,
@@ -92,6 +94,8 @@ module GistAPI
       @ideas = Resources::Ideas.new(@transport)
       @idea_issues = Resources::IdeaIssues.new(@transport)
       @insights = Resources::Insights.new(@transport)
+      @boards = Resources::Boards.new(@transport)
+      @roadmap = Resources::Roadmap.new(@transport)
       @ticket_types = Resources::TicketTypes.new(@transport)
       @ticket_states = Resources::TicketStates.new(@transport)
       @tickets = Resources::Tickets.new(@transport)

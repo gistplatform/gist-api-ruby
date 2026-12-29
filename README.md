@@ -1,6 +1,6 @@
 # gist_api
 
-A dependency-free Ruby client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles, collections, help center contents and article redirects, ideas, idea issues, insights, tickets, news, file uploads and ecommerce.
+A dependency-free Ruby client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles, collections, help center contents and article redirects, ideas, idea issues, insights, boards, roadmap, tickets, news, file uploads and ecommerce.
 
 ## Installation
 
@@ -74,6 +74,7 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `ideas` | Yes, with `read_ideas` for list/find, `write_ideas` for create/update and `publish_feedback` for status preview/change |
 | `idea_issues` | Yes, with `read_ideas` for list/search, `write_ideas` for create/refresh/unlink, `publish_feedback` for update and controlling sync links; `status_event` requires the linked provider application's OAuth grant |
 | `insights` | Yes, with `read_insights` for list/find and `write_insights` for create/update; `extract` and `extraction` are API-key only with a full workspace key |
+| `boards`, `roadmap` | Yes, with `read_ideas` for list/find; workspace API keys, including read-only keys, may read |
 | `client.token_info` | Yes, with any valid token |
 | Everything else: `events.track`, subscription types, segments, forms, campaigns, companies, company properties, notes, deals, pipelines, stages, articles, collections, `help_center`, article redirects, assets, news, ecommerce | No: API key only |
 
@@ -613,6 +614,31 @@ client.insights.extraction("interview-42")
 `insights.list` and `insights.find` require the `read_insights` OAuth scope or a workspace API key (read-only keys can read). `insights.create` and `insights.update` require `write_insights` or a full workspace API key (read-only keys get `403`). An unavailable or hidden workspace, missing or foreign record, and disabled external capture raise `GistAPI::NotFoundError` (`404`). `insights.list` returns a `GistAPI::List` ordered by newest `said_at`; filters are `q`, `origin`, `source_name`, `kind`, `idea_id` and `from`/`to` dates, and page links retain them. `total_count` stays on the wire outside the page. Native captures send the conversation and message IDs with the exact normalized `quote` and integer `quote_start`/`quote_length` (zero offsets are preserved); external captures send `said_at` and nullable attribution. `request_id` is caller-owned and never generated: the same key and payload replay the existing insight, and the same key with a different payload raises a plain `409` `GistAPI::ApiError` (`code: "not_unique"`, field `request_id`). `update` accepts flat fields only: Gist-origin insights allow `kind` and `idea_id`, while external-origin insights also allow quote, `said_at`, contact and source fields. Explicit `nil` clears `idea_id` (any origin) and `contact_id`, `source_name`, `source_url` or `external_id` (external origin); omission keeps them. Writes are not retried after an uncertain delivery, read timeout, reset or 5xx.
 
 `insights.extract` posts a JSON transcript to `/insights/extractions` and unwraps the `extraction` object in any state (`queued`, `running`, `completed` or `failed`); `insights.extraction` fetches it by the same opaque `request_id`. Both require a full workspace API key for the same workspace, never an OAuth token or read-only key. Only the same full key can retrieve the result: another full key or a missing request ID raises `GistAPI::NotFoundError` (`404`). The client sends `request_id`, `confirm` and ordered `messages` exactly as supplied; it performs no transcript business validation, never infers `confirm: true`, never generates an ID, never polls, and never resubmits on timeout, conflict or 5xx. The server validates 1–500 ordered `{ from, text }` messages with at least one `customer`; missing confirmation returns `422`, a reused request ID with a different payload raises a plain `409` `GistAPI::ApiError` (`code: "not_unique"`, field `request_id`), and read-only keys get `403`. `extraction` percent-encodes the opaque ID once as one path segment, follows GET retries, and never sends a POST. Transcripts and credentials are not included in inspect output or error diagnostics.
+
+## Boards and roadmap
+
+```ruby
+# Boards are paging-only: page/per_page, default per_page 50, maximum 60.
+boards = client.boards.list(page: 1, per_page: 20)
+boards.each { |board| puts board["id"], board["name"] }
+boards.pages
+boards.next_page
+
+# Retrieve one board by id.
+client.boards.find(3)
+
+# List live roadmap posts; optional board_id and status filters plus paging.
+roadmap = client.roadmap.list(board_id: 3, status: "planned", page: 1, per_page: 20)
+roadmap.each { |post| puts post["id"], post["title"], post["status"] }
+roadmap.pages
+roadmap.next_page
+roadmap.auto_paging_each { |post| puts post["title"] }
+
+# Retrieve one live post by its public post ID (not the idea ID).
+client.roadmap.find(7)
+```
+
+`boards.list`, `boards.find`, `roadmap.list` and `roadmap.find` require the `read_ideas` OAuth scope or a workspace API key; read-only keys may read. The API needs Feedback availability and a ready portal; otherwise, and for a hidden workspace, it returns `404`. `boards.list` is paging only—passing board filters such as `board_id` or `q` is rejected by the server with `422` `GistAPI::UnprocessableEntityError`. `roadmap.list` accepts only `board_id` and `status` (`open`, `considering`, `planned`, `in_progress`, `shipped`, `not_planned`) plus paging, and returns only live published posts visible on the portal's roadmap (in progress, planned, considering when enabled, and recently shipped posts); unknown boards return an empty page while invalid filters or paging return `422`. Both lists return a `GistAPI::List`; filters and paging are kept in page links, `total_count` stays on the wire, and `next_page`/`auto_paging_each` fetch lazily. `roadmap.find` looks up by the public post ID, never the idea ID, and returns the live `id`, `title`, `body_html`, `board_id`, `status`, `votes` and `published_at`; a missing, draft or unpublished post raises `GistAPI::NotFoundError` (`404`, message `Couldn't find Public_roadmap`) without a draft lookup or fallback to `/posts`. The client does no business validation, rejects missing/blank/`.`/`..` path IDs locally with `ArgumentError`, percent-encodes path segments once, and follows the shared GET retry rules.
 
 ## Tickets
 
