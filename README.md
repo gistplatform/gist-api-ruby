@@ -1,6 +1,6 @@
 # gist_api
 
-A dependency-free Ruby client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles, collections, help center contents and article redirects, ideas, tickets, news, file uploads and ecommerce.
+A dependency-free Ruby client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles, collections, help center contents and article redirects, ideas, idea issues, tickets, news, file uploads and ecommerce.
 
 ## Installation
 
@@ -72,10 +72,11 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `teams`, `teammates` | Yes |
 | `ticket_types`, `ticket_states`, `tickets` | Yes, with `read_tickets` for reads (including private notes) and `write_tickets` for writes (including notes, assignment, status, link/unlink, share and delete; customer `tickets.create` also needs `write_conversations`) |
 | `ideas` | Yes, with `read_ideas` for list/find, `write_ideas` for create/update and `publish_feedback` for status preview/change |
+| `idea_issues` | Yes, with `read_ideas` for list/search and `write_ideas` for create |
 | `client.token_info` | Yes, with any valid token |
 | Everything else: `events.track`, subscription types, segments, forms, campaigns, companies, company properties, notes, deals, pipelines, stages, articles, collections, `help_center`, article redirects, assets, news, ecommerce | No: API key only |
 
-Read-only API keys support GET requests and searches such as `conversations.search` and `tickets.search`. Writes raise `GistAPI::PermissionError` (`403`).
+Read-only API keys support GET requests and searches such as `conversations.search`, `tickets.search` and `idea_issues.search`. Writes raise `GistAPI::PermissionError` (`403`).
 
 The API rate limit is 100 requests per 10 seconds per workspace. Requests over the limit return `429` (`GistAPI::RateLimitError`); the client retries them as described under [Retries](#retries).
 
@@ -466,6 +467,58 @@ end
 ```
 
 `ideas.list` and `ideas.find` require the `read_ideas` OAuth scope or a workspace API key (read-only keys can read). `ideas.create` and `ideas.update` require `write_ideas` or a full workspace API key; `ideas.status_preview` and `ideas.change_status` require `publish_feedback` or a full workspace API key (read-only keys get `403`). `ideas.list` returns a `GistAPI::List` of visible ideas with `total_count` and `pages`; filters are `q` and `status` and page links retain them. `title` is required to create and trimmed by the server; explicit `nil` clears `description` on update while omission keeps it. Status calls use the idea id throughout, never a post id or post `version`: preview returns `review` without changing data, and `change_status` requires repeating `status`, the optional `update_both` boolean (explicit `false` is preserved) and the caller-approved `review`. A stale review raises a `409` plain `GistAPI::ApiError`; preview again and ask the caller before submitting a fresh change (the gem never refreshes or resubmits it). `update_both: true` needs a linked published post with sync disabled. Writes are not retried after an uncertain delivery, read timeout, reset or 5xx.
+
+## Idea issue links
+
+```ruby
+# List linked issues and the provider/destination metadata (whole response, no paging)
+result = client.idea_issues.list(42)
+result["issues"]
+result["providers"]
+result["github_destination"]
+result["jira_destination"]
+
+# Search a connected external provider (POST /ideas/42/issues/search; read-only keys allowed)
+client.idea_issues.search(42, provider: "app-27", query: "Export reports")
+
+# Link an existing issue (Linear by default; GitHub accepts #8, repo#8 or an issue URL)
+client.idea_issues.create(42, identifier: "ENG-7")
+client.idea_issues.create(42, provider: "github", identifier: "#8", github_revision: "gh-revision")
+
+# Create a new issue: the caller supplies request_id and explicit confirm: true
+client.idea_issues.create(42, title: "Export reports", request_id: "create-1", confirm: true)
+client.idea_issues.create(
+  42, provider: "linear", title: "Export reports", request_id: "linear-1", confirm: true,
+  destination: "linear-destination", projects_developer_app_id: 9
+)
+
+# GitHub creation uses the strings from github_destination
+github = client.idea_issues.list(42).fetch("github_destination")
+client.idea_issues.create(
+  42, provider: "github", title: "Export reports", request_id: "gh-1", confirm: true,
+  repository: github["repository"], repository_id: github["repository_id"], visibility: github["visibility"]
+)
+
+# Jira links and creation need confirm: true and jira_revision; fields are scalar values keyed by field ID
+client.idea_issues.create(
+  42, provider: "jira", identifier: "ENG-7", jira_revision: "jira-revision", confirm: true
+)
+client.idea_issues.create(
+  42, provider: "jira", title: "Export reports", request_id: "jira-1", confirm: true,
+  jira_revision: "jira-revision", fields: { "priority" => "3", "customfield_1" => 2.5 }
+)
+
+# External providers (provider "app-N") need confirm: true and provider_revision
+client.idea_issues.create(
+  42, provider: "app-27", identifier: "stable-id", provider_revision: "provider-revision", confirm: true
+)
+client.idea_issues.create(
+  42, provider: "app-27", title: "Export reports", request_id: "app-1", confirm: true,
+  provider_revision: "provider-revision"
+)
+```
+
+`idea_issues.list` and `idea_issues.search` require `read_ideas` or a workspace API key (read-only keys can list and search); `idea_issues.create` requires `write_ideas` or a full workspace API key. All three return the complete response body as a Hash, validated by the `issues` marker, without envelope unwrapping or paging: `list` and `create` preserve `issues`, `providers`, `github_destination`, `jira_destination` and unknown keys; `search` takes only `provider` (an external `app-N` id) and `query`. `create` is one operation for both linking an existing issue (via `identifier`) and creating a new issue (via `title` and a caller-owned `request_id`), and returns the updated list result. `confirm: true` is required on every creation and on Jira and external links; Linear and GitHub links reject it, and the gem never adds or infers confirmation. GitHub creation requires the `repository`, `repository_id` and `visibility` strings returned in `github_destination`; GitHub links may include `github_revision`. Jira links and creation require `jira_revision`, and Jira creation takes `fields` keyed by field ID with scalar string or number values. External links and creation require `provider_revision` from the provider metadata. Stale revisions, changed destinations or reused `request_id` values with a different payload raise a plain `GistAPI::ApiError` with status `409` and message `Check the linked issues and request ID`. Writes and `search` are not retried after an uncertain delivery, read timeout, reset or 5xx; `list` follows the GET retry rules.
 
 ## Tickets
 
