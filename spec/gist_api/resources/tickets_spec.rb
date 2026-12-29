@@ -57,7 +57,8 @@ RSpec.describe GistAPI::Resources::Tickets do
       ).to have_been_made.once
     end
 
-    it "treats an empty tickets object as empty and preserves the ascending cursor suffix" do
+    it "treats an empty tickets object as empty and preserves the ascending cursor suffix " \
+       "when following the next link" do
       empty_url = "https://api.getgist.com/tickets?kind=customer"
       cursor = "WyJ1cGRhdGVkX2F0IiwiYXNjIiwxNzM1MDAwMDAwMDAwMDAwLDdd.1735000001000000"
       next_cursor = "WyJ1cGRhdGVkX2F0IiwiYXNjIiwxNzM1MDAwMDAwMDAwMDAwLDhd.1735000001000000"
@@ -105,7 +106,7 @@ RSpec.describe GistAPI::Resources::Tickets do
   end
 
   describe "#find" do
-    it "fetches a ticket by id and unwraps the ticket envelope" do
+    it "fetches a ticket and unwraps the ticket envelope" do
       url = "https://api.getgist.com/tickets/7"
       stub_request(:get, url).to_return(
         status: 200,
@@ -1204,7 +1205,7 @@ RSpec.describe GistAPI::Resources::Tickets do
   end
 
   describe "#unlink" do
-    it "sends conversation_id and an optional actor in the DELETE JSON body" do
+    it "sends conversation_id and optional actor in the DELETE JSON body and unwraps the ticket envelope" do
       url = "https://api.getgist.com/tickets/7/link"
       unlinked = ticket.merge("linked_conversation_id" => nil)
       payload = { "conversation_id" => 42, "teammate_id" => 5 }
@@ -1297,7 +1298,7 @@ RSpec.describe GistAPI::Resources::Tickets do
       ).to have_been_made.once
     end
 
-    it "allows omitting actor attrs and surfaces the shared ticket refusal" do
+    it "allows omitted actor attrs and surfaces the shared ticket refusal" do
       url = "https://api.getgist.com/tickets/8/share"
       refused_url = "https://api.getgist.com/tickets/7/share"
       shared = ticket.merge("id" => 8, "shared" => true)

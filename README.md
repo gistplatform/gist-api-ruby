@@ -469,7 +469,7 @@ if $stdin.gets&.strip&.downcase == "y"
 end
 ```
 
-`ideas.list` and `ideas.find` require the `read_ideas` OAuth scope or a workspace API key (read-only keys can read). `ideas.create` and `ideas.update` require `write_ideas` or a full workspace API key; `ideas.status_preview` and `ideas.change_status` require `publish_feedback` or a full workspace API key (read-only keys get `403`). `ideas.list` returns a `GistAPI::List` of visible ideas with `total_count` and `pages`; filters are `q` and `status` and page links retain them. `title` is required to create and trimmed by the server; explicit `nil` clears `description` on update while omission keeps it. Status calls use the idea id throughout, never a post id or post `version`: preview returns `review` without changing data, and `change_status` requires repeating `status`, the optional `update_both` boolean (explicit `false` is preserved) and the caller-approved `review`. A stale review raises a `409` plain `GistAPI::ApiError`; preview again and ask the caller before submitting a fresh change (the gem never refreshes or resubmits it). `update_both: true` needs a linked published post with sync disabled. Writes are not retried after an uncertain delivery, read timeout, reset or 5xx.
+`ideas.list` and `ideas.find` require the `read_ideas` OAuth scope or a workspace API key (read-only keys can read). `ideas.create` and `ideas.update` require `write_ideas` or a full workspace API key; `ideas.status_preview` and `ideas.change_status` require `publish_feedback` or a full workspace API key (read-only keys get `403`). `ideas.list` returns a `GistAPI::List` of visible ideas; filters are `q` and `status` and page links retain them. `total_count` stays on the wire outside the page. `title` is required to create and trimmed by the server; explicit `nil` clears `description` on update while omission keeps it. Status calls use the idea id throughout, never a post id or post `version`: preview returns `review` without changing data, and `change_status` requires repeating `status`, the optional `update_both` boolean (explicit `false` is preserved) and the caller-approved `review`. A stale review raises a `409` plain `GistAPI::ApiError`; preview again and ask the caller before submitting a fresh change (the gem never refreshes or resubmits it). `update_both: true` needs a linked published post with sync disabled. Writes are not retried after an uncertain delivery, read timeout, reset or 5xx.
 
 ## Idea issue links
 
@@ -535,11 +535,13 @@ client.idea_issues.unlink(42, 7, confirm: true)
 # Link 8 belongs to the external provider. Use its application's OAuth grant.
 require "securerandom"
 # Reuse the same caller-owned delivery_id and timestamp when repeating a delivery.
+delivery_id = SecureRandom.uuid
+timestamp = Time.now.to_i
 provider = GistAPI::Client.new(access_token: ENV.fetch("GIST_PROVIDER_OAUTH_TOKEN"))
 provider.idea_issues.status_event(
   42, 8,
-  delivery_id: SecureRandom.uuid,
-  timestamp: Time.now.to_i,
+  delivery_id: delivery_id,
+  timestamp: timestamp,
   external_id: "ext-7",
   state_type: "completed"
 )
@@ -714,11 +716,13 @@ client.tickets.find(7)
 
 # Follow an opaque cursor (including ascending updated_at cursors with a .bound suffix)
 first = client.tickets.list(kind: "internal", order_by: "updated_at", order: "asc", per_page: 50)
-next_page = first.next_page
-client.tickets.list(
-  kind: "internal", order_by: "updated_at", order: "asc", per_page: 50,
-  starting_after: first.pages["starting_after"]
-)
+cursor = first.pages["starting_after"]
+if cursor && !cursor.empty?
+  next_page = client.tickets.list(
+    kind: "internal", order_by: "updated_at", order: "asc", per_page: 50,
+    starting_after: cursor
+  )
+end
 
 # Search tickets with filter_query criteria and time filters in the query
 results = client.tickets.search(

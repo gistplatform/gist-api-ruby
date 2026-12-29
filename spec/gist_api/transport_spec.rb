@@ -564,6 +564,69 @@ RSpec.describe GistAPI::Transport do
     end
   end
 
+  describe "connections that close without a response" do
+    around do |example|
+      WebMock.allow_net_connect!
+      example.run
+    ensure
+      WebMock.disable_net_connect!(allow_localhost: false)
+    end
+
+    def start_closing_server
+      server = TCPServer.new("127.0.0.1", 0)
+      state = { count: 0, mutex: Mutex.new }
+      thread = Thread.new do
+        loop do
+          socket = server.accept
+          socket.gets("\r\n\r\n")
+          state[:mutex].synchronize { state[:count] += 1 }
+          socket.close
+        end
+      rescue IOError, SystemCallError
+        nil
+      end
+      port = server.addr[1]
+      cleanup = lambda do
+        server.close
+        thread.join(1)
+      end
+      [port, state, cleanup]
+    end
+
+    def connection_count(state)
+      state[:mutex].synchronize { state[:count] }
+    end
+
+    it "does not let Net::HTTP resend a DELETE" do
+      port, state, cleanup = start_closing_server
+      client = GistAPI::Client.new(
+        access_token: "t",
+        base_url: "http://127.0.0.1:#{port}",
+        max_retries: 0
+      )
+
+      expect { client.contacts.delete(1) }.to raise_error(GistAPI::ConnectionError)
+      expect(connection_count(state)).to eq(1)
+    ensure
+      cleanup&.call
+    end
+
+    it "retries a GET exactly max_retries times" do
+      port, state, cleanup = start_closing_server
+      allow_any_instance_of(GistAPI::Transport).to receive(:pause)
+      client = GistAPI::Client.new(
+        access_token: "t",
+        base_url: "http://127.0.0.1:#{port}",
+        max_retries: 2
+      )
+
+      expect { client.teams.list }.to raise_error(GistAPI::ConnectionError)
+      expect(connection_count(state)).to eq(3)
+    ensure
+      cleanup&.call
+    end
+  end
+
   describe "wire serialization" do
     around do |example|
       WebMock.disable_net_connect!(allow_localhost: true)
@@ -644,69 +707,6 @@ RSpec.describe GistAPI::Transport do
       expect(headers).to match(/^Content-Length: #{body.bytesize}\r$/i)
       expect(body).to include("Content-Disposition: form-data; name=\"file\"; filename=\"a.png\"")
       expect(body).to include("\r\n\r\nabc\r\n")
-    end
-  end
-
-  describe "connections that close without a response" do
-    around do |example|
-      WebMock.allow_net_connect!
-      example.run
-    ensure
-      WebMock.disable_net_connect!(allow_localhost: false)
-    end
-
-    def start_closing_server
-      server = TCPServer.new("127.0.0.1", 0)
-      state = { count: 0, mutex: Mutex.new }
-      thread = Thread.new do
-        loop do
-          socket = server.accept
-          socket.gets("\r\n\r\n")
-          state[:mutex].synchronize { state[:count] += 1 }
-          socket.close
-        end
-      rescue IOError, SystemCallError
-        nil
-      end
-      port = server.addr[1]
-      cleanup = lambda do
-        server.close
-        thread.join(1)
-      end
-      [port, state, cleanup]
-    end
-
-    def connection_count(state)
-      state[:mutex].synchronize { state[:count] }
-    end
-
-    it "does not let Net::HTTP resend a DELETE" do
-      port, state, cleanup = start_closing_server
-      client = GistAPI::Client.new(
-        access_token: "t",
-        base_url: "http://127.0.0.1:#{port}",
-        max_retries: 0
-      )
-
-      expect { client.contacts.delete(1) }.to raise_error(GistAPI::ConnectionError)
-      expect(connection_count(state)).to eq(1)
-    ensure
-      cleanup&.call
-    end
-
-    it "retries a GET exactly max_retries times" do
-      port, state, cleanup = start_closing_server
-      allow_any_instance_of(GistAPI::Transport).to receive(:pause)
-      client = GistAPI::Client.new(
-        access_token: "t",
-        base_url: "http://127.0.0.1:#{port}",
-        max_retries: 2
-      )
-
-      expect { client.teams.list }.to raise_error(GistAPI::ConnectionError)
-      expect(connection_count(state)).to eq(3)
-    ensure
-      cleanup&.call
     end
   end
 end

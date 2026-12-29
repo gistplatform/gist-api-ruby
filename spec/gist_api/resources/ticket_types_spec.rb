@@ -75,7 +75,7 @@ RSpec.describe GistAPI::Resources::TicketTypes do
   end
 
   describe "#find" do
-    it "fetches a ticket type by id and unwraps the ticket_type envelope" do
+    it "fetches a ticket type and unwraps the ticket_type envelope" do
       url = "https://api.getgist.com/ticket_types/7"
       stub_request(:get, url).to_return(
         status: 200,
