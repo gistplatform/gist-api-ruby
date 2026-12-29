@@ -677,7 +677,8 @@ if $stdin.gets&.strip&.downcase == "y"
 end
 
 # Unpublish an explicitly versioned post (version only).
-client.posts.unpublish(8, version: 4)
+print "Unpublish post 9 at version 4? [y/N] "
+client.posts.unpublish(9, version: 4) if $stdin.gets&.strip&.downcase == "y"
 
 # Preview a status change with explicit update_both false, inspect it, then apply separately.
 status_preview = client.posts.status_preview(8, version: 4, status: "planned", update_both: false)
