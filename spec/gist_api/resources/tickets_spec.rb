@@ -186,4 +186,269 @@ RSpec.describe GistAPI::Resources::Tickets do
       expect(a_request(:get, types_url)).to have_been_made.once
     end
   end
+
+  describe "#search" do
+    let(:readonly_client) { GistAPI::Client.new(access_token: "sk-gist-read-only") }
+
+    it "posts nested filter_query with time filters and returns a tickets List" do
+      filter = [
+        {
+          "criteria" => [
+            { "key" => "kind", "operator" => "=", "value" => "internal" },
+            { "key" => "title", "operator" => "~", "value" => "refund" }
+          ]
+        },
+        { "criteria" => [{ "key" => "ticket_state_id", "operator" => "IN", "value" => [3, 5] }] }
+      ]
+      url = "https://api.getgist.com/tickets/search?page=2&per_page=10&order_by=created_at" \
+            "&order=asc&created_since=1735000000&updated_since=1735000100"
+      page = { "first" => url, "last" => url }
+      payload = JSON.generate("filter_query" => filter)
+      stub_request(:post, url)
+        .with(
+          body: payload,
+          headers: {
+            "Authorization" => "Bearer sk-gist-read-only",
+            "Content-Type" => "application/json"
+          }
+        )
+        .to_return(status: 200, body: JSON.generate("tickets" => [ticket], "pages" => page))
+
+      list = readonly_client.tickets.search(
+        filter,
+        page: 2, per_page: 10, order_by: "created_at", order: "asc",
+        created_since: 1_735_000_000, updated_since: 1_735_000_100
+      )
+
+      expect(list).to be_a(GistAPI::List)
+      expect(list.to_a).to eq([ticket])
+      expect(list.pages).to eq(page)
+      expect(list.next_page?).to be(false)
+      expect(list.next_page).to be_nil
+      expect(
+        a_request(:post, url).with(
+          body: payload,
+          headers: {
+            "Authorization" => "Bearer sk-gist-read-only",
+            "Content-Type" => "application/json"
+          }
+        )
+      ).to have_been_made.once
+      expect(a_request(:get, %r{\Ahttps://api\.getgist\.com/tickets/search})).not_to have_been_made
+    end
+
+    it "re-POSTs the same original body across cursor pages and stops at an empty tickets object" do
+      filter = [
+        { "criteria" => [{ "key" => "title", "operator" => "~", "value" => "refund" }] },
+        { "criteria" => [{ "key" => "ticket_state_id", "operator" => "IN", "value" => [3, 5] }] }
+      ]
+      payload = JSON.generate("filter_query" => filter)
+      other_ticket = ticket.merge("id" => 8, "number" => 43, "title" => "Billing")
+      cursor = "WyJ1cGRhdGVkX2F0IiwiYXNjIiwxNzM1MDAwMDAwMDAwMDAwLDdd.1735000001000000"
+      next_cursor = "WyJ1cGRhdGVkX2F0IiwiYXNjIiwxNzM1MDAwMDAwMDAwMDAwLDhd.1735000001000000"
+      base_url = "https://api.getgist.com/tickets/search?order_by=updated_at&order=asc&per_page=2" \
+                 "&created_since=1735000000&updated_since=1735000100"
+      next_url = "#{base_url}&starting_after=#{cursor}"
+      last_url = "#{base_url}&starting_after=#{next_cursor}"
+      stub_request(:post, "https://api.getgist.com/tickets/search")
+        .with(
+          body: '{"filter_query":[]}',
+          headers: { "Authorization" => "Bearer sk-gist-read-only" }
+        )
+        .to_return(status: 200, body: JSON.generate("tickets" => {}))
+      stub_request(:post, base_url)
+        .with(body: payload, headers: { "Authorization" => "Bearer sk-gist-read-only" })
+        .to_return(
+          status: 200,
+          body: JSON.generate(
+            "tickets" => [ticket],
+            "pages" => { "next" => next_url, "starting_after" => cursor }
+          )
+        )
+      stub_request(:post, next_url)
+        .with(body: payload)
+        .to_return(
+          status: 200,
+          body: JSON.generate(
+            "tickets" => [other_ticket],
+            "pages" => { "next" => last_url, "starting_after" => next_cursor }
+          )
+        )
+      stub_request(:post, last_url)
+        .with(body: payload)
+        .to_return(status: 200, body: JSON.generate("tickets" => {}))
+
+      empty = readonly_client.tickets.search
+      first_page = readonly_client.tickets.search(
+        filter,
+        order_by: "updated_at", order: "asc", per_page: 2,
+        created_since: 1_735_000_000, updated_since: 1_735_000_100
+      )
+      expect(JSON.generate("filter_query" => filter)).to eq(payload)
+      expect(first_page.to_a).to eq([ticket])
+      expect(first_page.pages).to eq("next" => next_url, "starting_after" => cursor)
+      expect(first_page.next_page?).to be(true)
+      expect(a_request(:post, next_url)).not_to have_been_made
+
+      filter.first["criteria"].first["value"] = "tampered"
+      filter.last["criteria"].first["value"] << 99
+
+      second_page = first_page.next_page
+      expect(second_page.to_a).to eq([other_ticket])
+      expect(second_page.pages).to eq("next" => last_url, "starting_after" => next_cursor)
+      expect(second_page.next_page?).to be(true)
+      expect(a_request(:post, last_url)).not_to have_been_made
+
+      third_page = second_page.next_page
+      expect(empty).to be_a(GistAPI::List)
+      expect(empty).to be_empty
+      expect(empty.to_a).to eq([])
+      expect(empty.pages).to eq({})
+      expect(empty.next_page?).to be(false)
+      expect(empty.next_page).to be_nil
+      expect(third_page).to be_a(GistAPI::List)
+      expect(third_page.to_a).to eq([])
+      expect(third_page.pages).to eq({})
+      expect(third_page.next_page?).to be(false)
+      expect(third_page.next_page).to be_nil
+      expect(a_request(:post, "https://api.getgist.com/tickets/search").with(body: '{"filter_query":[]}'))
+        .to have_been_made.once
+      expect(a_request(:post, base_url).with(body: payload)).to have_been_made.once
+      expect(a_request(:post, next_url).with(body: payload)).to have_been_made.once
+      expect(a_request(:post, last_url).with(body: payload)).to have_been_made.once
+      expect(a_request(:get, %r{\Ahttps://api\.getgist\.com/tickets/search})).not_to have_been_made
+    end
+  end
+
+  describe "ticket search failures and transport" do
+    it "stops auto-paging when pages.next repeats" do
+      filter = [{ "criteria" => [{ "key" => "kind", "operator" => "=", "value" => "internal" }] }]
+      payload = JSON.generate("filter_query" => filter)
+      other_ticket = ticket.merge("id" => 8, "number" => 43, "title" => "Billing")
+      first_url = "https://api.getgist.com/tickets/search?per_page=1"
+      next_url = "https://api.getgist.com/tickets/search?per_page=1&starting_after=repeat"
+      stub_request(:post, first_url).with(body: payload).to_return(
+        status: 200,
+        body: JSON.generate("tickets" => [ticket], "pages" => { "next" => next_url })
+      )
+      stub_request(:post, next_url).with(body: payload).to_return(
+        status: 200,
+        body: JSON.generate("tickets" => [other_ticket], "pages" => { "next" => next_url })
+      )
+
+      records = client.tickets.search(filter, per_page: 1).auto_paging_each.to_a
+
+      expect(records).to eq([ticket, other_ticket])
+      expect(a_request(:post, first_url).with(body: payload)).to have_been_made.once
+      expect(a_request(:post, next_url).with(body: payload)).to have_been_made.once
+      expect(a_request(:get, %r{\Ahttps://api\.getgist\.com/tickets/search})).not_to have_been_made
+    end
+
+    it "does not retry a 503 on search even with retries enabled" do
+      retrying_client = GistAPI::Client.new(access_token: "sk-gist-read-only", max_retries: 2)
+      allow_any_instance_of(GistAPI::Transport).to receive(:pause)
+      url = "https://api.getgist.com/tickets/search?page=1"
+      stub_request(:post, url)
+        .with(body: '{"filter_query":[]}')
+        .to_return(status: 503, body: JSON.generate("status" => "error", "errors" => "Unavailable"))
+
+      expect { retrying_client.tickets.search([], page: 1) }.to raise_error(GistAPI::ServerError) do |error|
+        expect(error.status).to eq(503)
+        expect(error.message).to eq("Unavailable")
+      end
+      expect(a_request(:post, url).with(body: '{"filter_query":[]}')).to have_been_made.once
+      expect(a_request(:get, %r{\Ahttps://api\.getgist\.com/tickets/search})).not_to have_been_made
+    end
+
+    it "raises mapped errors for invalid search input, credentials, scope and unavailable workspaces" do
+      urls = {
+        invalid_filter: "https://api.getgist.com/tickets/search?page=1",
+        pagination: "https://api.getgist.com/tickets/search?page=0",
+        unauthorized: "https://api.getgist.com/tickets/search?order=desc",
+        forbidden: "https://api.getgist.com/tickets/search?order=asc",
+        missing: "https://api.getgist.com/tickets/search?per_page=1",
+        errors: "https://api.getgist.com/tickets/search?per_page=2"
+      }
+      stub_request(:post, urls[:invalid_filter]).with(body: '{"filter_query":"bad"}').to_return(
+        status: 400,
+        body: JSON.generate(
+          "errors" => [
+            {
+              "code" => "invalid_parameters",
+              "message" => "filter_query must be an array of blocks with criteria"
+            }
+          ]
+        )
+      )
+      stub_request(:post, urls[:pagination]).with(body: '{"filter_query":[]}').to_return(
+        status: 400,
+        body: JSON.generate(
+          "errors" => [{ "code" => "invalid_parameters", "message" => "Invalid ticket pagination" }]
+        )
+      )
+      stub_request(:post, urls[:unauthorized]).with(body: '{"filter_query":[]}').to_return(
+        status: 401,
+        body: JSON.generate(
+          "errors" => [
+            { "code" => "authentication_failed", "message" => "Access token is missing in the request" }
+          ]
+        )
+      )
+      stub_request(:post, urls[:forbidden]).with(body: '{"filter_query":[]}').to_return(
+        status: 403,
+        body: JSON.generate("errors" => [{ "code" => "action_forbidden", "message" => "Forbidden" }])
+      )
+      stub_request(:post, urls[:missing]).with(body: '{"filter_query":[]}').to_return(
+        status: 404,
+        body: JSON.generate(
+          "errors" => [
+            { "code" => "not_found", "field" => "id", "value" => nil, "message" => "Couldn't find Ticket" }
+          ]
+        )
+      )
+      stub_request(:post, urls[:errors]).with(body: '{"filter_query":[]}').to_return(
+        status: 200,
+        body: JSON.generate("errors" => ["Something went wrong. Please try again later."])
+      )
+
+      expect { client.tickets.search("bad", page: 1) }.to raise_error(GistAPI::BadRequestError) do |error|
+        expect(error.status).to eq(400)
+        expect(error.code).to eq("invalid_parameters")
+        expect(error.message).to eq("filter_query must be an array of blocks with criteria")
+      end
+      expect { client.tickets.search([], page: 0) }.to raise_error(GistAPI::BadRequestError) do |error|
+        expect(error.status).to eq(400)
+        expect(error.code).to eq("invalid_parameters")
+        expect(error.message).to eq("Invalid ticket pagination")
+      end
+      expect { client.tickets.search([], order: "desc") }
+        .to raise_error(GistAPI::AuthenticationError) do |error|
+          expect(error.status).to eq(401)
+          expect(error.code).to eq("authentication_failed")
+          expect(error.message).to eq("Access token is missing in the request")
+        end
+      expect { client.tickets.search([], order: "asc") }.to raise_error(GistAPI::PermissionError) do |error|
+        expect(error.status).to eq(403)
+        expect(error.code).to eq("action_forbidden")
+        expect(error.message).to eq("Forbidden")
+      end
+      expect { client.tickets.search([], per_page: 1) }.to raise_error(GistAPI::NotFoundError) do |error|
+        expect(error.status).to eq(404)
+        expect(error.code).to eq("not_found")
+        expect(error.message).to eq("Couldn't find Ticket")
+      end
+      expect { client.tickets.search([], per_page: 2) }
+        .to raise_error(GistAPI::UnprocessableEntityError) do |error|
+          expect(error.status).to eq(200)
+          expect(error.message).to eq("Something went wrong. Please try again later.")
+        end
+      expect(a_request(:post, urls[:invalid_filter])).to have_been_made.once
+      expect(a_request(:post, urls[:pagination])).to have_been_made.once
+      expect(a_request(:post, urls[:unauthorized])).to have_been_made.once
+      expect(a_request(:post, urls[:forbidden])).to have_been_made.once
+      expect(a_request(:post, urls[:missing])).to have_been_made.once
+      expect(a_request(:post, urls[:errors])).to have_been_made.once
+      expect(a_request(:get, %r{\Ahttps://api\.getgist\.com/tickets/search})).not_to have_been_made
+    end
+  end
 end

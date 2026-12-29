@@ -74,7 +74,7 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `client.token_info` | Yes, with any valid token |
 | Everything else: `events.track`, subscription types, segments, forms, campaigns, companies, company properties, notes, deals, pipelines, stages, articles, collections, `help_center`, article redirects, assets, news, ecommerce | No: API key only |
 
-Read-only API keys allow GET requests and `conversations.search`; any other call raises `GistAPI::PermissionError` (`403`).
+Read-only API keys allow GET requests, `conversations.search` and `tickets.search`; any other call raises `GistAPI::PermissionError` (`403`).
 
 The API rate limit is 100 requests per 10 seconds per workspace. Requests over the limit return `429` (`GistAPI::RateLimitError`); the client retries them as described under [Retries](#retries).
 
@@ -462,9 +462,17 @@ client.tickets.list(
   kind: "internal", order_by: "updated_at", order: "asc", per_page: 50,
   starting_after: first.pages["starting_after"]
 )
+
+# Search tickets with filter_query criteria and time filters in the query
+results = client.tickets.search(
+  [{ criteria: [{ key: "kind", operator: "=", value: "internal" }] }],
+  created_since: 1_735_000_000, updated_since: 1_735_000_100, per_page: 50
+)
+results.next_page
+results.auto_paging_each { |ticket| puts ticket["id"] }
 ```
 
-`ticket_types.list`, `ticket_types.find`, `ticket_states.list`, `tickets.list` and `tickets.find` require the `read_tickets` OAuth scope or a workspace API key (read-only keys can read). `ticket_types` and `ticket_states` are single-page lists with no `pages` metadata. `tickets.list` returns a `GistAPI::List`; an empty result comes back as `{"tickets" => {}}` and an empty list. `per_page` defaults to 50 and is capped at 150; `sort` or `order_by` accepts `updated_at` or `created_at` and `order` accepts `asc` or `desc`. Cursor pages return `pages["starting_after"]` and `pages["next"]`; `next_page` and `auto_paging_each` follow `pages["next"]`.
+`ticket_types.list`, `ticket_types.find`, `ticket_states.list`, `tickets.list`, `tickets.search` and `tickets.find` require the `read_tickets` OAuth scope or a workspace API key (read-only keys can read, including `tickets.search`). `ticket_types` and `ticket_states` are single-page lists with no `pages` metadata. `tickets.list` and `tickets.search` return a `GistAPI::List`; an empty result comes back as `{"tickets" => {}}` and an empty list. `per_page` defaults to 50 and is capped at 150; `sort` or `order_by` accepts `updated_at` or `created_at` and `order` accepts `asc` or `desc`. Cursor pages return `pages["starting_after"]` and `pages["next"]`; `next_page` and `auto_paging_each` follow `pages["next"]`. `tickets.search` takes the `filter_query` array as its first argument and sends paging plus `created_since`/`updated_since` in the query; cursor pages re-POST the same original JSON body.
 
 ## Assets
 
