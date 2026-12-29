@@ -74,7 +74,7 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `client.token_info` | Yes, with any valid token |
 | Everything else: `events.track`, subscription types, segments, forms, campaigns, companies, company properties, notes, deals, pipelines, stages, articles, collections, `help_center`, article redirects, assets, news, ecommerce | No: API key only |
 
-Read-only API keys allow GET requests, `conversations.search` and `tickets.search`; any other call raises `GistAPI::PermissionError` (`403`).
+Read-only API keys support GET requests and searches such as `conversations.search` and `tickets.search`. Writes raise `GistAPI::PermissionError` (`403`).
 
 The API rate limit is 100 requests per 10 seconds per workspace. Requests over the limit return `429` (`GistAPI::RateLimitError`); the client retries them as described under [Retries](#retries).
 
