@@ -397,9 +397,12 @@ RSpec.describe GistAPI::Resources::Insights do
         message = [nil, "", " "].include?(invalid) ? "id is required" : "id is invalid"
         expect { client.insights.find(invalid) }.to raise_error(ArgumentError, message)
         expect { client.insights.update(invalid, kind: "asked") }.to raise_error(ArgumentError, message)
+        request_message = [nil, "", " "].include?(invalid) ? "request_id is required" : "request_id is invalid"
+        expect { client.insights.extraction(invalid) }.to raise_error(ArgumentError, request_message)
       end
       expect { client.insights.create("bad") }.to raise_error(ArgumentError, "attributes must be a Hash")
       expect { client.insights.update(42, "bad") }.to raise_error(ArgumentError, "attributes must be a Hash")
+      expect { client.insights.extract("bad") }.to raise_error(ArgumentError, "attributes must be a Hash")
       expect { client.insights.update(".", "bad") }.to raise_error(ArgumentError, "id is invalid")
       expect(a_request(:any, %r{\Ahttps://api\.getgist\.com/})).not_to have_been_made
     end
@@ -664,6 +667,338 @@ RSpec.describe GistAPI::Resources::Insights do
         a_request(:patch, timeout_url).with(body: JSON.generate(timeout_payload))
       ).to have_been_made.once
       expect(a_request(:any, %r{\Ahttps://api\.getgist\.com/})).to have_been_made.times(8)
+    end
+  end
+
+  describe "#extract" do
+    it "submits confirmed ordered transcript and unwraps the queued extraction without polling" do
+      url = "https://api.getgist.com/insights/extractions"
+      attrs = {
+        "request_id" => "interview-42",
+        "confirm" => true,
+        "messages" => [
+          { "from" => "teammate", "text" => "We export every Friday." },
+          { "from" => "customer", "text" => "Need a calendar for me@example.org" },
+          { "from" => "assistant", "text" => "I can share a sample." }
+        ]
+      }
+      original = JSON.parse(JSON.generate(attrs))
+      queued = { "status" => "queued" }
+      stub_request(:post, url)
+        .with(
+          body: JSON.generate(attrs),
+          headers: { "Authorization" => "Bearer tok", "Content-Type" => "application/json" }
+        )
+        .to_return(status: 200, body: JSON.generate("extraction" => queued))
+
+      result = client.insights.extract(attrs)
+
+      expect(result).to eq(queued)
+      expect(attrs).to eq(original)
+      expect(
+        a_request(:post, url).with do |request|
+          payload = JSON.parse(request.body)
+          payload["messages"].map { |message| message.values_at("from", "text") } ==
+            [
+              ["teammate", "We export every Friday."],
+              ["customer", "Need a calendar for me@example.org"],
+              ["assistant", "I can share a sample."]
+            ] &&
+            payload["request_id"] == "interview-42" &&
+            payload["confirm"] == true &&
+            request.headers["Authorization"] == "Bearer tok" &&
+            request.headers["Content-Type"] == "application/json"
+        end
+      ).to have_been_made.once
+      expect(
+        a_request(:any, %r{\Ahttps://api\.getgist\.com/insights/extractions\?})
+      ).not_to have_been_made
+      expect(a_request(:any, %r{\Ahttps://api\.getgist\.com/})).to have_been_made.once
+      expect(a_request(:get, %r{\Ahttps://api\.getgist\.com/})).not_to have_been_made
+    end
+
+    it "keeps confirmation and caller request ID explicit and surfaces errors and retries without leaks" do
+      url = "https://api.getgist.com/insights/extractions"
+      retrying = GistAPI::Client.new(access_token: "tok", max_retries: 2)
+      readonly = GistAPI::Client.new(access_token: "sk-gist-read-only")
+      allow_any_instance_of(GistAPI::Transport).to receive(:pause)
+      marker = "Need a calendar for me@example.org"
+      messages = [
+        { "from" => "teammate", "text" => "We export every Friday." },
+        { "from" => "customer", "text" => marker }
+      ]
+      original_messages = JSON.parse(JSON.generate(messages))
+      missing_confirm = { "request_id" => "interview-43", "messages" => messages }
+      false_confirm = { "request_id" => "interview-44", "confirm" => false, "messages" => messages }
+      no_request_id = { "confirm" => true, "messages" => messages }
+      valid_attrs = { "request_id" => "interview-45", "confirm" => true, "messages" => messages }
+      conflict_attrs = {
+        "request_id" => "interview-45",
+        "confirm" => true,
+        "messages" => [{ "from" => "customer", "text" => "Other transcript" }]
+      }
+      retry_attrs = { "request_id" => "retry-1", "confirm" => true, "messages" => messages }
+      failed_attrs = { "request_id" => "fail-1", "confirm" => true, "messages" => messages }
+      timeout_attrs = { "request_id" => "timeout-1", "confirm" => true, "messages" => messages }
+      invalid = { "errors" => [{ "code" => "invalid_record", "message" => "Invalid Feedback parameters" }] }
+      readonly_error = {
+        "errors" => [{ "code" => "action_forbidden", "message" => "This API key is read only" }]
+      }
+      conflict = {
+        "errors" => [
+          {
+            "code" => "not_unique", "field" => "request_id", "value" => nil,
+            "message" => "Request already used"
+          }
+        ]
+      }
+      unavailable = { "status" => "error", "errors" => "Unavailable" }
+      completed = { "status" => "completed", "candidates" => [{ "quote" => "Need a calendar" }] }
+      [missing_confirm, false_confirm, no_request_id].each do |payload|
+        stub_request(:post, url)
+          .with(body: JSON.generate(payload))
+          .to_return(status: 422, body: JSON.generate(invalid))
+      end
+      stub_request(:post, url)
+        .with(
+          body: JSON.generate(valid_attrs),
+          headers: { "Authorization" => "Bearer sk-gist-read-only" }
+        )
+        .to_return(status: 403, body: JSON.generate(readonly_error))
+      stub_request(:post, url)
+        .with(body: JSON.generate(conflict_attrs))
+        .to_return(status: 409, body: JSON.generate(conflict))
+      stub_request(:post, url)
+        .with(body: JSON.generate(retry_attrs))
+        .to_return(status: 429, body: JSON.generate("message" => "Too many requests"))
+        .then.to_return(status: 200, body: JSON.generate("extraction" => completed))
+      stub_request(:post, url)
+        .with(body: JSON.generate(failed_attrs))
+        .to_return(status: 503, body: JSON.generate(unavailable))
+      stub_request(:post, url)
+        .with(body: JSON.generate(timeout_attrs))
+        .to_raise(Net::ReadTimeout)
+
+      [missing_confirm, false_confirm, no_request_id].each do |payload|
+        expect { client.insights.extract(payload) }
+          .to raise_error(GistAPI::UnprocessableEntityError) do |error|
+          expect(error.status).to eq(422)
+          expect(error.code).to eq("invalid_record")
+          expect(error.message).to eq("Invalid Feedback parameters")
+          expect(error.full_message).not_to include(marker, "tok", "sk-gist-read-only")
+        end
+      end
+      expect { readonly.insights.extract(valid_attrs) }
+        .to raise_error(GistAPI::PermissionError) do |error|
+        expect(error.status).to eq(403)
+        expect(error.code).to eq("action_forbidden")
+        expect(error.message).to eq("This API key is read only")
+        expect(error.full_message).not_to include(marker, "sk-gist-read-only")
+      end
+      expect { retrying.insights.extract(conflict_attrs) }
+        .to raise_error(GistAPI::ApiError) do |error|
+        expect(error.class).to eq(GistAPI::ApiError)
+        expect(error.status).to eq(409)
+        expect(error.code).to eq("not_unique")
+        expect(error.errors).to eq(conflict["errors"])
+        expect(error.message).to eq("Request already used")
+        expect(error.full_message).not_to include(marker)
+      end
+      expect(retrying.insights.extract(retry_attrs)).to eq(completed)
+      expect { retrying.insights.extract(failed_attrs) }
+        .to raise_error(GistAPI::ServerError) do |error|
+        expect(error.status).to eq(503)
+        expect(error.message).to eq("Unavailable")
+        expect(error.full_message).not_to include(marker, "tok")
+      end
+      expect { retrying.insights.extract(timeout_attrs) }
+        .to raise_error(GistAPI::ConnectionError) do |error|
+        expect(error.cause).to be_a(Net::ReadTimeout)
+        expect(error.full_message).not_to include(marker, "tok")
+      end
+      expect(messages).to eq(original_messages)
+      expect([client.inspect, client.insights.inspect, readonly.inspect]).to all(satisfy do |text|
+        !text.include?("tok") && !text.include?("sk-gist-read-only")
+      end)
+      [missing_confirm, false_confirm, no_request_id, conflict_attrs, failed_attrs, timeout_attrs].each do |payload|
+        expect(
+          a_request(:post, url).with(body: JSON.generate(payload))
+        ).to have_been_made.once
+      end
+      expect(
+        a_request(:post, url).with(
+          body: JSON.generate(valid_attrs),
+          headers: { "Authorization" => "Bearer sk-gist-read-only" }
+        )
+      ).to have_been_made.once
+      expect(
+        a_request(:post, url).with(body: JSON.generate(retry_attrs))
+      ).to have_been_made.twice
+      expect(a_request(:any, %r{\Ahttps://api\.getgist\.com/insights/extractions\?})).not_to have_been_made
+      expect(a_request(:get, %r{\Ahttps://api\.getgist\.com/})).not_to have_been_made
+      expect(a_request(:any, %r{\Ahttps://api\.getgist\.com/})).to have_been_made.times(9)
+    end
+  end
+
+  describe "#extraction" do
+    it "fetches an extraction by opaque request ID in any state and unwraps the extraction envelope" do
+      base = "https://api.getgist.com"
+      opaque_url = "#{base}/insights/extractions/interview%2F42%20%2B%40%2Ev1"
+      completed_url = "#{base}/insights/extractions/interview-42"
+      failed_url = "#{base}/insights/extractions/failed-42"
+      running = { "status" => "running", "candidates" => [] }
+      completed = {
+        "status" => "completed",
+        "candidates" => [{ "quote" => "Need a calendar", "from" => "customer" }]
+      }
+      failed = { "status" => "failed", "error" => "outcome_unknown" }
+      stub_request(:get, opaque_url)
+        .with(headers: { "Authorization" => "Bearer tok" })
+        .to_return(status: 200, body: JSON.generate("extraction" => running))
+      stub_request(:get, completed_url)
+        .with(headers: { "Authorization" => "Bearer tok" })
+        .to_return(status: 200, body: JSON.generate("extraction" => completed))
+      stub_request(:get, failed_url)
+        .with(headers: { "Authorization" => "Bearer tok" })
+        .to_return(status: 200, body: JSON.generate("extraction" => failed))
+
+      results = [
+        client.insights.extraction("interview/42 +@.v1"),
+        client.insights.extraction("interview-42"),
+        client.insights.extraction("failed-42")
+      ]
+
+      expect(results).to eq([running, completed, failed])
+      [opaque_url, completed_url, failed_url].each do |url|
+        expect(
+          a_request(:get, url).with(headers: { "Authorization" => "Bearer tok" })
+        ).to have_been_made.once
+        expect(
+          a_request(:get, url).with { |request| !request.headers.key?("Content-Type") }
+        ).to have_been_made.once
+      end
+      expect(a_request(:any, %r{\Ahttps://api\.getgist\.com/})).to have_been_made.times(3)
+      expect(a_request(:post, %r{\Ahttps://api\.getgist\.com/})).not_to have_been_made
+      expect(
+        a_request(:get, %r{\Ahttps://api\.getgist\.com/insights/extractions/.*\?})
+      ).not_to have_been_made
+    end
+
+    it "scopes results to the same full key and surfaces permission, missing, validation and retry rules" do
+      base = "https://api.getgist.com"
+      retrying = GistAPI::Client.new(access_token: "tok", max_retries: 2)
+      readonly = GistAPI::Client.new(access_token: "sk-gist-read-only")
+      other = GistAPI::Client.new(access_token: "other-full-key")
+      oauth = GistAPI::Client.new(access_token: "oauth-no-extraction")
+      allow_any_instance_of(GistAPI::Transport).to receive(:pause)
+      completed = {
+        "status" => "completed",
+        "candidates" => [{ "quote" => "Need a calendar" }]
+      }
+      queued = { "status" => "queued" }
+      shared_url = "#{base}/insights/extractions/shared-42"
+      invalid_url = "#{base}/insights/extractions/bad%2Eid"
+      oauth_url = "#{base}/insights/extractions/oauth-42"
+      retry_url = "#{base}/insights/extractions/retry-42"
+      forbidden = { "errors" => [{ "code" => "action_forbidden", "message" => "Feedback access denied" }] }
+      missing = {
+        "errors" => [
+          {
+            "code" => "not_found", "field" => nil, "value" => nil,
+            "message" => "Couldn't find InsightExtraction"
+          }
+        ]
+      }
+      invalid = { "errors" => [{ "code" => "invalid_record", "message" => "Invalid Feedback parameters" }] }
+      unavailable = { "status" => "error", "errors" => "Unavailable" }
+      authentication = {
+        "errors" => [{ "code" => "authentication_failed", "message" => "Invalid access token" }]
+      }
+      stub_request(:get, shared_url)
+        .with(headers: { "Authorization" => "Bearer tok" })
+        .to_return(status: 200, body: JSON.generate("extraction" => completed))
+      stub_request(:get, shared_url)
+        .with(headers: { "Authorization" => "Bearer sk-gist-read-only" })
+        .to_return(status: 403, body: JSON.generate(forbidden))
+      stub_request(:get, shared_url)
+        .with(headers: { "Authorization" => "Bearer other-full-key" })
+        .to_return(status: 404, body: JSON.generate(missing))
+      stub_request(:get, invalid_url)
+        .with(headers: { "Authorization" => "Bearer tok" })
+        .to_return(status: 422, body: JSON.generate(invalid))
+      stub_request(:get, oauth_url)
+        .with(headers: { "Authorization" => "Bearer oauth-no-extraction" })
+        .to_return(status: 401, body: JSON.generate(authentication))
+      stub_request(:get, retry_url)
+        .with(headers: { "Authorization" => "Bearer tok" })
+        .to_return(status: 503, body: JSON.generate(unavailable))
+        .then.to_return(status: 200, body: JSON.generate("extraction" => queued))
+
+      expect(client.insights.extraction("shared-42")).to eq(completed)
+      expect { readonly.insights.extraction("shared-42") }
+        .to raise_error(GistAPI::PermissionError) do |error|
+        expect(error.status).to eq(403)
+        expect(error.code).to eq("action_forbidden")
+        expect(error.message).to eq("Feedback access denied")
+        expect(error.full_message).not_to include("sk-gist-read-only")
+      end
+      expect { other.insights.extraction("shared-42") }
+        .to raise_error(GistAPI::NotFoundError) do |error|
+        expect(error.status).to eq(404)
+        expect(error.code).to eq("not_found")
+        expect(error.message).to eq("Couldn't find InsightExtraction")
+        expect(error.full_message).not_to include("other-full-key")
+      end
+      expect { client.insights.extraction("bad.id") }
+        .to raise_error(GistAPI::UnprocessableEntityError) do |error|
+        expect(error.status).to eq(422)
+        expect(error.code).to eq("invalid_record")
+        expect(error.message).to eq("Invalid Feedback parameters")
+      end
+      expect { oauth.insights.extraction("oauth-42") }
+        .to raise_error(GistAPI::AuthenticationError) do |error|
+        expect(error.status).to eq(401)
+        expect(error.code).to eq("authentication_failed")
+        expect(error.message).to eq("Invalid access token")
+        expect(error.full_message).not_to include("oauth-no-extraction")
+      end
+      expect(retrying.insights.extraction("retry-42")).to eq(queued)
+      expect([client.inspect, retrying.inspect, readonly.inspect, other.inspect, oauth.inspect]).to all(
+        satisfy do |text|
+          !text.include?("tok") && !text.include?("sk-gist-read-only") &&
+            !text.include?("other-full-key") && !text.include?("oauth-no-extraction")
+        end
+      )
+      expect(
+        a_request(:get, shared_url).with(headers: { "Authorization" => "Bearer tok" })
+      ).to have_been_made.once
+      expect(
+        a_request(:get, shared_url).with(headers: { "Authorization" => "Bearer sk-gist-read-only" })
+      ).to have_been_made.once
+      expect(
+        a_request(:get, shared_url).with(headers: { "Authorization" => "Bearer other-full-key" })
+      ).to have_been_made.once
+      expect(
+        a_request(:get, invalid_url).with(headers: { "Authorization" => "Bearer tok" })
+      ).to have_been_made.once
+      expect(
+        a_request(:get, oauth_url).with(headers: { "Authorization" => "Bearer oauth-no-extraction" })
+      ).to have_been_made.once
+      expect(
+        a_request(:get, retry_url).with(headers: { "Authorization" => "Bearer tok" })
+      ).to have_been_made.twice
+      expect(a_request(:any, %r{\Ahttps://api\.getgist\.com/})).to have_been_made.times(7)
+      expect(a_request(:post, %r{\Ahttps://api\.getgist\.com/})).not_to have_been_made
+      {
+        shared_url => 3,
+        invalid_url => 1,
+        oauth_url => 1,
+        retry_url => 2
+      }.each do |url, count|
+        expect(
+          a_request(:get, url).with { |request| !request.headers.key?("Content-Type") }
+        ).to have_been_made.times(count)
+      end
     end
   end
 end

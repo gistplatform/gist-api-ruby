@@ -18,6 +18,17 @@ module GistAPI
       def update(id, attrs = nil, **kwargs)
         http_patch(path("insights", require_id!(id)), attributes(attrs, kwargs), envelope: "insight")
       end
+
+      def extract(attrs = nil, **kwargs)
+        http_post("/insights/extractions", attributes(attrs, kwargs), envelope: "extraction")
+      end
+
+      def extraction(request_id)
+        http_get(
+          path("insights", "extractions", require_id!(request_id, "request_id")),
+          envelope: "extraction"
+        )
+      end
     end
   end
 end
