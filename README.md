@@ -75,7 +75,7 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `idea_issues` | Yes, with `read_ideas` for list/search, `write_ideas` for create/refresh/unlink, `publish_feedback` for update and controlling sync links; `status_event` requires the linked provider application's OAuth grant |
 | `insights` | Yes, with `read_insights` for list/find and `write_insights` for create/update; `extract` and `extraction` are API-key only with a full workspace key |
 | `boards`, `roadmap` | Yes, with `read_ideas` for list/find; workspace API keys, including read-only keys, may read |
-| `posts` | Yes, with `publish_feedback` for list/find/create/update; full workspace API keys only (read-only keys get `403` even on GET) |
+| `posts` | Yes, with `publish_feedback` for list/find/create/update/preview/publish/unpublish/status preview/status change; full workspace API keys only (read-only keys get `403` even on GET) |
 | `client.token_info` | Yes, with any valid token |
 | Everything else: `events.track`, subscription types, segments, forms, campaigns, companies, company properties, notes, deals, pipelines, stages, articles, collections, `help_center`, article redirects, assets, news, ecommerce | No: API key only |
 
@@ -667,9 +667,34 @@ client.posts.update(
   assignee_id: nil,
   version: 1
 )
+
+# Preview version 2 and inspect the proposed publication before approving.
+preview = client.posts.preview(7, version: 2, status: "planned")
+p preview.reject { |key, _| key == "review" }
+print "Publish this version? [y/N] "
+if $stdin.gets&.strip&.downcase == "y"
+  client.posts.publish(7, version: 2, status: "planned", review: preview.fetch("review"))
+end
+
+# Unpublish an explicitly versioned post (version only).
+client.posts.unpublish(8, version: 4)
+
+# Preview a status change with explicit update_both false, inspect it, then apply separately.
+status_preview = client.posts.status_preview(8, version: 4, status: "planned", update_both: false)
+p status_preview.reject { |key, _| key == "review" }
+print "Change this status? [y/N] "
+if $stdin.gets&.strip&.downcase == "y"
+  client.posts.change_status(
+    8,
+    version: 4,
+    status: "planned",
+    update_both: false,
+    review: status_preview.fetch("review")
+  )
+end
 ```
 
-`posts.list`, `posts.find`, `posts.create` and `posts.update` require the `publish_feedback` OAuth scope or a full workspace API key; read-only keys are denied even on GET (`403`), with `Feedback access denied` for reads and `This API key is read only` for writes. The API needs Feedback availability and a ready portal; otherwise, and for an unavailable or hidden workspace, it returns `404` (`Couldn't find Post`). `posts.list` returns a `GistAPI::List` of private posts with `total_count` on the wire; `state` and `idea_id` filters and paging are preserved in page links and `next_page`/`auto_paging_each` fetch lazily. `posts.find` returns the private post with separate `draft` and `live` objects (`live` is `nil` until published) and supports draft or published states. `posts.create` sends only `idea_id` and returns a new draft; creating another post for the same idea raises a plain `409` `GistAPI::ApiError` (`code: "not_valid"`, field `post`, message `Feedback changed or already exists`) and never updates the existing post. `posts.update` sends the complete flat draft with `title`, `body_html`, `board_id`, `assignee_id` and integer `version`; explicit `nil` clears `board_id` or `assignee_id`, a stale version raises `409`, and server validation returns `422`. The client rejects missing/blank/`.`/`..` path IDs locally with `ArgumentError`, percent-encodes path segments once, follows the shared GET retry rules for reads, and never retries writes after an uncertain delivery, read timeout, reset or 5xx (only 429 and pre-connection retries apply). Publication actions are not exposed yet.
+`posts.list`, `posts.find`, `posts.create`, `posts.update`, `posts.preview`, `posts.publish`, `posts.unpublish`, `posts.status_preview` and `posts.change_status` require the `publish_feedback` OAuth scope or a full workspace API key; read-only keys are denied even on GET (`403`), with `Feedback access denied` for reads and `This API key is read only` for writes. The API needs Feedback availability and a ready portal; otherwise, and for an unavailable or hidden workspace, it returns `404` (`Couldn't find Post`). `posts.list` returns a `GistAPI::List` of private posts with `total_count` on the wire; `state` and `idea_id` filters and paging are preserved in page links and `next_page`/`auto_paging_each` fetch lazily. `posts.find` returns the private post with separate `draft` and `live` objects (`live` is `nil` until published) and supports draft or published states. `posts.create` sends only `idea_id` and returns a new draft; creating another post for the same idea raises a plain `409` `GistAPI::ApiError` (`code: "not_valid"`, field `post`, message `Feedback changed or already exists`) and never updates the existing post. `posts.update` sends the complete flat draft with `title`, `body_html`, `board_id`, `assignee_id` and integer `version`; explicit `nil` clears `board_id` or `assignee_id`, a stale version raises `409`, and server validation returns `422`. `posts.preview` sends exact `version` and `status` and returns the unwrapped preview with `review`, warning fields and the draft snapshot without writing. `posts.publish` sends exact `version`, `status` and the caller-reviewed `review`; a stale or mismatched review or version raises plain `409` `GistAPI::ApiError` and never publishes. `posts.unpublish` sends only `version` and returns the unpublished post with its version incremented. `posts.status_preview` requires `version` and `status` plus optional strict boolean `update_both` (explicit `false` is preserved, and `true` needs a live post with sync disabled); `posts.change_status` requires the same `version`, `status`, `update_both` and the caller-approved `review` from the preview, and a stale review or version raises `409` without refreshing it. The client never infers approval, review, status, update_both or version, never chains preview to publish/change_status, rejects missing/blank/`.`/`..` path IDs locally with `ArgumentError`, and percent-encodes path segments once. Reads follow the shared GET retry rules; writes retry only 429 and pre-connection failures and are never retried after an uncertain delivery, read timeout, reset or 5xx.
 
 ## Tickets
 
