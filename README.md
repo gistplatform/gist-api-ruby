@@ -1,6 +1,6 @@
 # gist_api
 
-A dependency-free Ruby client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles and collections, news, file uploads and ecommerce.
+A dependency-free Ruby client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles, collections and article redirects, news, file uploads and ecommerce.
 
 ## Installation
 
@@ -71,7 +71,7 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `tags` | Yes |
 | `teams`, `teammates` | Yes |
 | `client.token_info` | Yes, with any valid token |
-| Everything else: `events.track`, subscription types, segments, forms, campaigns, companies, company properties, notes, deals, pipelines, stages, articles, collections, assets, news, ecommerce | No: API key only |
+| Everything else: `events.track`, subscription types, segments, forms, campaigns, companies, company properties, notes, deals, pipelines, stages, articles, collections, article redirects, assets, news, ecommerce | No: API key only |
 
 Read-only API keys allow GET requests and `conversations.search`; any other call raises `GistAPI::PermissionError` (`403`).
 
@@ -401,6 +401,29 @@ client.collections.delete("getting-started") # => {"message"=>…}
 
 Until the API is fixed:
 - The page links of `articles.search` drop `search_text`, so `next_page` returns unfiltered results. Pass `page:` yourself.
+
+## Article redirects
+
+```ruby
+# List redirects (filters: locale, q, page, per_page up to 100)
+redirects = client.article_redirects.list(locale: "en", q: "old", page: 1, per_page: 25)
+redirects.each { |redirect| puts redirect["from_url"] }
+
+# Find, create, update and delete
+client.article_redirects.find(8)
+client.article_redirects.create(
+  from_url: "/article/42-old.md?ref=email",
+  locale: "en",
+  target_type: "article",
+  target_id: 71,
+  anchor: "#tags"
+)
+# PATCH replaces the destination; omitting anchor clears it
+client.article_redirects.update(8, target_type: "collection", target_id: 99)
+client.article_redirects.delete(8) # => {"id"=>8, "deleted"=>true}
+```
+
+These endpoints require a workspace API key; OAuth tokens are rejected. Read-only keys can list and find redirects but cannot create, update or delete them. `update` accepts only destination fields (`target_type`, `target_id`, `anchor`), and `delete` returns the whole `{"id", "deleted"}` body rather than a wrapped redirect.
 
 ## Assets
 
