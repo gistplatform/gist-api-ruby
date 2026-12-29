@@ -210,7 +210,8 @@ RSpec.describe GistAPI::Resources::IdeaIssues do
       expect(a_request(:get, %r{\Ahttps://api\.getgist\.com/})).not_to have_been_made
     end
 
-    it "links and creates across Linear, GitHub, Jira and external providers and surfaces stale and reused-key conflicts" do
+    it "links and creates across Linear, GitHub, Jira and external providers " \
+       "and surfaces stale and reused-key conflicts" do
       headers = { "Authorization" => "Bearer tok", "Content-Type" => "application/json" }
       stub_create = lambda do |payload, status: 200, body: updated_list|
         stub_request(:post, list_url)
