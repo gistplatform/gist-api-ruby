@@ -28,6 +28,7 @@ module GistAPI
                 :article_redirects,
                 :ideas,
                 :idea_issues,
+                :insights,
                 :ticket_types,
                 :ticket_states,
                 :tickets,
@@ -90,6 +91,7 @@ module GistAPI
       @article_redirects = Resources::ArticleRedirects.new(@transport)
       @ideas = Resources::Ideas.new(@transport)
       @idea_issues = Resources::IdeaIssues.new(@transport)
+      @insights = Resources::Insights.new(@transport)
       @ticket_types = Resources::TicketTypes.new(@transport)
       @ticket_states = Resources::TicketStates.new(@transport)
       @tickets = Resources::Tickets.new(@transport)

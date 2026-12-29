@@ -1,6 +1,6 @@
 # gist_api
 
-A dependency-free Ruby client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles, collections, help center contents and article redirects, ideas, idea issues, tickets, news, file uploads and ecommerce.
+A dependency-free Ruby client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles, collections, help center contents and article redirects, ideas, idea issues, insights, tickets, news, file uploads and ecommerce.
 
 ## Installation
 
@@ -73,6 +73,7 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `ticket_types`, `ticket_states`, `tickets` | Yes, with `read_tickets` for reads (including private notes) and `write_tickets` for writes (including notes, assignment, status, link/unlink, share and delete; customer `tickets.create` also needs `write_conversations`) |
 | `ideas` | Yes, with `read_ideas` for list/find, `write_ideas` for create/update and `publish_feedback` for status preview/change |
 | `idea_issues` | Yes, with `read_ideas` for list/search, `write_ideas` for create/refresh/unlink, `publish_feedback` for update and controlling sync links; `status_event` requires the linked provider application's OAuth grant |
+| `insights` | Yes, with `read_insights` for list/find and `write_insights` for create/update |
 | `client.token_info` | Yes, with any valid token |
 | Everything else: `events.track`, subscription types, segments, forms, campaigns, companies, company properties, notes, deals, pipelines, stages, articles, collections, `help_center`, article redirects, assets, news, ecommerce | No: API key only |
 
@@ -545,6 +546,56 @@ provider.idea_issues.status_event(
 `idea_issues.list` and `idea_issues.search` require `read_ideas` or a workspace API key (read-only keys can list and search); `idea_issues.create` requires `write_ideas` or a full workspace API key. They return the complete response body as a Hash, validated by the `issues` marker, without envelope unwrapping or paging: `list` and `create` preserve `issues`, `providers`, `github_destination`, `jira_destination` and unknown keys; `search` takes only `provider` (an external `app-N` id) and `query`. `create` is one operation for both linking an existing issue (via `identifier`) and creating a new issue (via `title` and a caller-owned `request_id`), and returns the updated list result. `confirm: true` is required on every creation and on Jira and external links; Linear and GitHub links reject it, and the gem never adds or infers confirmation. GitHub creation requires the `repository`, `repository_id` and `visibility` strings returned in `github_destination`; GitHub links may include `github_revision`. Jira links and creation require `jira_revision`, and Jira creation takes `fields` keyed by field ID with scalar string or number values. External links and creation require `provider_revision` from the provider metadata. Stale revisions, changed destinations or reused `request_id` values with a different payload raise a plain `GistAPI::ApiError` with status `409` and message `Check the linked issues and request ID`.
 
 The remaining mutations return the complete updated list result as a Hash validated by the `issues` marker, preserving `issues`, `providers`, `github_destination`, `jira_destination` and unknown keys. `update` requires `publish_feedback` or a full workspace API key and sends exactly `sync` and `confirm: true` (`false` is preserved and never inferred); `refresh` uses `write_ideas` or a full workspace API key, takes no attributes and sends a bodyless POST; `unlink` uses `write_ideas` or a full workspace API key and sends `confirm: true` in the DELETE JSON body, never the query string. Controlling links (`sync: true`) also need `publish_feedback` for refresh, status events and unlink. `status_event` uses `write_ideas` on a separate client authenticated with the linked external provider application's Gist OAuth grant—workspace keys and other OAuth applications get `403`—and returns the whole `{"accepted" => true}` body validated by the `accepted` marker; the caller owns `delivery_id` and `timestamp`, and repeating a duplicate completed delivery sends the same values without the client generating a new event. `update`, `refresh`, `status_event` and `unlink` do not apply business validation locally; server `422`, `409` and `403` errors raise typed errors. Writes and `search` are not retried after an uncertain delivery, read timeout, reset or 5xx (only 429 and pre-connection retries apply); `list` follows the GET retry rules.
+
+## Insights
+
+```ruby
+# List visible insights with optional q, origin, source_name, kind, idea_id,
+# from/to dates (YYYY-MM-DD) and paging (default per_page 50, max 60).
+insights = client.insights.list(
+  origin: "external", kind: "asked", idea_id: 7,
+  from: "2026-01-01", to: "2026-02-01", page: 1, per_page: 20
+)
+insights.each { |insight| puts insight["quote"] }
+insights.pages
+insights.next_page
+
+# Find one insight by id
+client.insights.find(42)
+
+# Capture external evidence (requires external insights enabled on the server)
+client.insights.create(
+  origin: "external",
+  kind: "asked",
+  quote: "Export all results",
+  said_at: "2026-12-01T09:00:00Z",
+  source_name: "Support call",
+  source_url: "https://example.org/cases/12",
+  external_id: "case-12",
+  idea_id: 7,
+  contact_id: 9,
+  request_id: "case-12"
+)
+
+# Capture exact evidence from a customer message in a Gist conversation
+client.insights.create(
+  origin: "gist",
+  conversation_id: 42,
+  message_id: 7,
+  quote: "Export all results",
+  quote_start: 0,
+  quote_length: 18,
+  kind: "asked",
+  idea_id: 7,
+  request_id: "gist-1"
+)
+
+# Correct an insight; explicit nil clears nullable links and attribution
+client.insights.update(42, kind: "struggled", quote: "Export selected rows", source_url: nil)
+client.insights.update(42, idea_id: nil, contact_id: nil)
+```
+
+`insights.list` and `insights.find` require the `read_insights` OAuth scope or a workspace API key (read-only keys can read). `insights.create` and `insights.update` require `write_insights` or a full workspace API key (read-only keys get `403`). An unavailable or hidden workspace, missing or foreign record, and disabled external capture raise `GistAPI::NotFoundError` (`404`). `insights.list` returns a `GistAPI::List` ordered by newest `said_at`; filters are `q`, `origin`, `source_name`, `kind`, `idea_id` and `from`/`to` dates, and page links retain them. `total_count` stays on the wire outside the page. Native captures send the conversation and message IDs with the exact normalized `quote` and integer `quote_start`/`quote_length` (zero offsets are preserved); external captures send `said_at` and nullable attribution. `request_id` is caller-owned and never generated: the same key and payload replay the existing insight, and the same key with a different payload raises a plain `409` `GistAPI::ApiError` (`code: "not_unique"`, field `request_id`). `update` accepts flat fields only: Gist-origin insights allow `kind` and `idea_id`, while external-origin insights also allow quote, `said_at`, contact and source fields. Explicit `nil` clears `idea_id` (any origin) and `contact_id`, `source_name`, `source_url` or `external_id` (external origin); omission keeps them. Writes are not retried after an uncertain delivery, read timeout, reset or 5xx.
 
 ## Tickets
 
