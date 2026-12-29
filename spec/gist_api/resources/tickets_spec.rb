@@ -77,6 +77,8 @@ RSpec.describe GistAPI::Resources::Tickets do
         )
       )
 
+      stub_request(:get, next_url).to_return(status: 200, body: JSON.generate("tickets" => {}))
+
       empty = client.tickets.list(kind: "customer")
       cursor_page = client.tickets.list(
         kind: "internal", order_by: "updated_at", order: "asc", starting_after: cursor
@@ -94,6 +96,11 @@ RSpec.describe GistAPI::Resources::Tickets do
       expect(a_request(:get, empty_url)).to have_been_made.once
       expect(a_request(:get, cursor_url)).to have_been_made.once
       expect(a_request(:get, next_url)).not_to have_been_made
+
+      last_page = cursor_page.next_page
+      expect(last_page.to_a).to eq([])
+      expect(last_page.next_page).to be_nil
+      expect(a_request(:get, next_url)).to have_been_made.once
     end
   end
 
