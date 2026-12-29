@@ -566,7 +566,7 @@ RSpec.describe GistAPI::Transport do
 
   describe "wire serialization" do
     around do |example|
-      WebMock.allow_net_connect!
+      WebMock.disable_net_connect!(allow_localhost: true)
       example.run
     ensure
       WebMock.disable_net_connect!(allow_localhost: false)
