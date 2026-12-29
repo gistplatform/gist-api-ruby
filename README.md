@@ -457,8 +457,12 @@ client.ideas.update(42, title: "Export filtered reports as CSV", description: ni
 
 # Preview a status change first. Preview returns review without writing and takes no post version.
 preview = client.ideas.status_preview(42, status: "in_progress", update_both: false)
-# After checking the preview, explicitly submit the same fields with its review.
-client.ideas.change_status(42, status: "in_progress", update_both: false, review: preview["review"])
+# Have the caller review the proposed changes before applying them.
+p preview.reject { |key, _| key == "review" }
+print "Apply this status change? [y/N] "
+if $stdin.gets&.strip&.downcase == "y"
+  client.ideas.change_status(42, status: "in_progress", update_both: false, review: preview.fetch("review"))
+end
 ```
 
 `ideas.list` and `ideas.find` require the `read_ideas` OAuth scope or a workspace API key (read-only keys can read). `ideas.create` and `ideas.update` require `write_ideas` or a full workspace API key; `ideas.status_preview` and `ideas.change_status` require `publish_feedback` or a full workspace API key (read-only keys get `403`). `ideas.list` returns a `GistAPI::List` of visible ideas with `total_count` and `pages`; filters are `q` and `status` and page links retain them. `title` is required to create and trimmed by the server; explicit `nil` clears `description` on update while omission keeps it. Status calls use the idea id throughout, never a post id or post `version`: preview returns `review` without changing data, and `change_status` requires repeating `status`, the optional `update_both` boolean (explicit `false` is preserved) and the caller-approved `review`. A stale review raises a `409` plain `GistAPI::ApiError`; preview again and ask the caller before submitting a fresh change (the gem never refreshes or resubmits it). `update_both: true` needs a linked published post with sync disabled. Writes are not retried after an uncertain delivery, read timeout, reset or 5xx.
