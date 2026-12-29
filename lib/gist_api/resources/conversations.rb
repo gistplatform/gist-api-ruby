@@ -23,6 +23,14 @@ module GistAPI
         http_post("/conversations", attributes(attrs, kwargs), envelope: "conversation")
       end
 
+      def convert_to_ticket(conversation_id, attrs = nil, **kwargs)
+        http_post(
+          path("conversations", require_id!(conversation_id, "conversation_id"), "convert"),
+          attributes(attrs, kwargs),
+          envelope: "ticket"
+        )
+      end
+
       def update(id, attrs = nil, **kwargs)
         http_patch(path("conversations", require_id!(id)), attributes(attrs, kwargs), envelope: "conversation")
       end

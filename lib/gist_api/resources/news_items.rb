@@ -23,6 +23,14 @@ module GistAPI
         http_delete(news_item_path(news_center_id, id), expect: "message")
       end
 
+      def shipping_preview(news_center_id, attrs = nil, **kwargs)
+        url = "#{news_items_path(news_center_id)}/shipping_preview"
+        body = attributes(attrs, kwargs)
+        raise ArgumentError, "shipping_review is not accepted" if body.key?("shipping_review")
+
+        http_post(url, body, envelope: "preview")
+      end
+
       private
 
       def news_items_path(news_center_id)

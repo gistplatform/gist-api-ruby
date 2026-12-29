@@ -1,6 +1,6 @@
 # gist_api
 
-A dependency-free Ruby client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles and collections, news, file uploads and ecommerce.
+A dependency-free Ruby client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles, collections, help center contents and article redirects, ideas, idea issues, insights, boards, roadmap, posts, tickets, news, file uploads and ecommerce.
 
 ## Installation
 
@@ -59,21 +59,27 @@ Invalid options (blank or malformed token, non-HTTP base URL or one with credent
 
 ## Authentication
 
-Use an API key from the Gist dashboard: [Settings → API key](https://app.getgist.com/projects/_/settings/api-key). API keys work on every endpoint.
+Use an API key from the Gist dashboard: [Settings → API key](https://app.getgist.com/projects/_/settings/api-key). API keys work on every endpoint except `idea_issues.status_event`, which requires the linked external provider application's Gist OAuth grant.
 
 OAuth access tokens work only on the resources an app's scopes cover; elsewhere the API returns `401` (`GistAPI::AuthenticationError`).
 
 | Resource | OAuth token |
 | --- | --- |
 | `contacts` (except `batch_status`) | Yes |
-| `conversations` (including `search`) | Yes |
+| `conversations` (including `search`; `convert_to_ticket` also needs `write_tickets`) | Yes |
 | `events.list` | Yes |
 | `tags` | Yes |
 | `teams`, `teammates` | Yes |
+| `ticket_types`, `ticket_states`, `tickets` | Yes, with `read_tickets` for reads (including private notes) and `write_tickets` for writes (including notes, assignment, status, link/unlink, share and delete; customer `tickets.create` also needs `write_conversations`) |
+| `ideas` | Yes, with `read_ideas` for list/find, `write_ideas` for create/update and `publish_feedback` for status preview/change |
+| `idea_issues` | Yes, with `read_ideas` for list/search, `write_ideas` for create/refresh/unlink, `publish_feedback` for update and controlling sync links; `status_event` requires the linked external provider application's Gist OAuth grant (workspace API keys and other OAuth applications get `403`) |
+| `insights` | Yes, with `read_insights` for list/find and `write_insights` for create/update; `extract` and `extraction` are API-key only with a full workspace key (read-only keys get `403`) |
+| `boards`, `roadmap` | Yes, with `read_ideas` for list/find; workspace API keys, including read-only keys, may read |
+| `posts` | Yes, with `publish_feedback` for list/find/create/update/preview/publish/unpublish/status preview/status change; full workspace API keys only (read-only keys get `403` even on GET) |
 | `client.token_info` | Yes, with any valid token |
-| Everything else: `events.track`, subscription types, segments, forms, campaigns, companies, company properties, notes, deals, pipelines, stages, articles, collections, assets, news, ecommerce | No: API key only |
+| Everything else: `events.track`, subscription types, segments, forms, campaigns, companies, company properties, notes, deals, pipelines, stages, articles, collections, `help_center`, article redirects, assets, news, ecommerce | No: API key only |
 
-Read-only API keys allow GET requests and `conversations.search`; any other call raises `GistAPI::PermissionError` (`403`).
+Read-only API keys support ordinary GET requests and the searches `conversations.search`, `tickets.search` and `idea_issues.search`. Two GET operations are exceptions: `posts` denies read-only keys even on GET, and `insights.extraction` requires a full workspace API key; both raise `GistAPI::PermissionError` (`403`). Writes raise `GistAPI::PermissionError` (`403`).
 
 The API rate limit is 100 requests per 10 seconds per workspace. Requests over the limit return `429` (`GistAPI::RateLimitError`); the client retries them as described under [Retries](#retries).
 
@@ -397,10 +403,393 @@ client.collections.create(translations: { en: { name: "Billing" } }, parent_coll
 # collections.update currently returns 500 from the API (fixed server-side separately)
 client.collections.update("getting-started", translations: { en: { name: "Getting started" } })
 client.collections.delete("getting-started") # => {"message"=>…}
+
+# Collection and Help Center home contents (read language, page and per_page)
+page = client.collections.contents("42", language: "en", page: 1, per_page: 50)
+page.each { |item| puts item["position"], item["type"], item["id"] }
+client.help_center.contents(language: "en")
+
+# Updates send only a JSON object with one of order, move or remove
+client.collections.update_contents("42", move: ["article_7", { type: "collection", id: 8 }], position: 1)
+client.collections.update_contents("42", order: ["article_7", "collection_8"])
+client.collections.update_contents("42", remove: ["collection_8"])
+client.help_center.update_contents(order: ["collection_42", "collection_57"])
+client.help_center.update_contents(remove: ["collection_57"])
 ```
+
+Contents reads return `items` and a `page` hash. Updates accept exactly one of `order`, `move` or `remove`; `position` is allowed only with `move`, `order` must list every slot, `move`/`remove` take 1–100 unique entries, and home or `remove` accepts collections only. Entries are `article_N`/`collection_N` strings or `{ type: "article" | "collection", id: N }` objects and are sent unchanged. Updates return `{"success"=>true}` or raise `GistAPI::UnprocessableEntityError` for invalid combinations. These contents endpoints need a workspace API key; read-only keys can read but not update.
 
 Until the API is fixed:
 - The page links of `articles.search` drop `search_text`, so `next_page` returns unfiltered results. Pass `page:` yourself.
+
+## Article redirects
+
+```ruby
+# List redirects (filters: locale, q, page, per_page up to 100)
+redirects = client.article_redirects.list(locale: "en", q: "old", page: 1, per_page: 25)
+redirects.each { |redirect| puts redirect["from_url"] }
+
+# Find, create, update and delete
+client.article_redirects.find(8)
+client.article_redirects.create(
+  from_url: "/article/42-old.md?ref=email",
+  locale: "en",
+  target_type: "article",
+  target_id: 71,
+  anchor: "#tags"
+)
+# PATCH replaces the destination; omitting anchor clears it
+client.article_redirects.update(8, target_type: "collection", target_id: 99)
+client.article_redirects.delete(8) # => {"id"=>8, "deleted"=>true}
+```
+
+These endpoints require a workspace API key; OAuth tokens are rejected. Read-only keys can list and find redirects but cannot create, update or delete them. `update` accepts only destination fields (`target_type`, `target_id`, `anchor`), and `delete` returns the whole `{"id", "deleted"}` body rather than a wrapped redirect.
+
+## Ideas
+
+```ruby
+# List visible ideas with optional q/status filters and paging (default per_page 50, max 60)
+ideas = client.ideas.list(q: "export report", status: "open", page: 1, per_page: 20)
+ideas.each { |idea| puts idea["title"] }
+ideas.pages
+ideas.next_page
+
+# Find, create and update ideas (flat title/description only)
+client.ideas.find(42)
+client.ideas.create(title: "Export reports as CSV", description: "Download the filtered report.")
+client.ideas.update(42, title: "Export filtered reports as CSV", description: nil)
+
+# Preview a status change first. Preview returns review without writing and takes no post version.
+preview = client.ideas.status_preview(42, status: "in_progress", update_both: false)
+# Have the caller review the proposed changes before applying them.
+p preview.reject { |key, _| key == "review" }
+print "Apply this status change? [y/N] "
+if $stdin.gets&.strip&.downcase == "y"
+  client.ideas.change_status(42, status: "in_progress", update_both: false, review: preview.fetch("review"))
+end
+```
+
+`ideas.list` and `ideas.find` require the `read_ideas` OAuth scope or a workspace API key (read-only keys can read). `ideas.create` and `ideas.update` require `write_ideas` or a full workspace API key; `ideas.status_preview` and `ideas.change_status` require `publish_feedback` or a full workspace API key (read-only keys get `403`). `ideas.list` returns a `GistAPI::List` of visible ideas; filters are `q` and `status` and page links retain them. `total_count` stays on the wire outside the page. `title` is required to create and trimmed by the server; explicit `nil` clears `description` on update while omission keeps it. Status calls use the idea id throughout, never a post id or post `version`: preview returns `review` without changing data, and `change_status` requires repeating `status`, the optional `update_both` boolean (explicit `false` is preserved) and the caller-approved `review`. A stale review raises a `409` plain `GistAPI::ApiError`; preview again and ask the caller before submitting a fresh change (the gem never refreshes or resubmits it). `update_both: true` needs a linked published post with sync disabled. Writes are not retried after an uncertain delivery, read timeout, reset or 5xx.
+
+## Idea issue links
+
+Choose one link or creation example below. Use your workspace’s current destinations and revisions. Set `confirm: true` only after approval and supply a unique `request_id` for each new issue.
+
+```ruby
+# List linked issues and the provider/destination metadata (whole response, no paging)
+result = client.idea_issues.list(42)
+result["issues"]
+result["providers"]
+result["github_destination"]
+result["jira_destination"]
+
+# Search a connected external provider (POST /ideas/42/issues/search; read-only keys allowed)
+client.idea_issues.search(42, provider: "app-27", query: "Export reports")
+
+# Link an existing issue (Linear by default; GitHub accepts #8, repo#8 or an issue URL)
+client.idea_issues.create(42, identifier: "ENG-7")
+client.idea_issues.create(42, provider: "github", identifier: "#8", github_revision: "gh-revision")
+
+# Create a new issue: the caller supplies request_id and explicit confirm: true
+client.idea_issues.create(42, title: "Export reports", request_id: "create-1", confirm: true)
+client.idea_issues.create(
+  42, provider: "linear", title: "Export reports", request_id: "linear-1", confirm: true,
+  destination: "linear-destination", projects_developer_app_id: 9
+)
+
+# GitHub creation uses the strings from github_destination
+github = client.idea_issues.list(42).fetch("github_destination")
+client.idea_issues.create(
+  42, provider: "github", title: "Export reports", request_id: "gh-1", confirm: true,
+  repository: github["repository"], repository_id: github["repository_id"], visibility: github["visibility"]
+)
+
+# Jira links and creation need confirm: true and jira_revision; fields are scalar values keyed by field ID
+client.idea_issues.create(
+  42, provider: "jira", identifier: "ENG-7", jira_revision: "jira-revision", confirm: true
+)
+client.idea_issues.create(
+  42, provider: "jira", title: "Export reports", request_id: "jira-1", confirm: true,
+  jira_revision: "jira-revision", fields: { "priority" => "3", "customfield_1" => 2.5 }
+)
+
+# External providers (provider "app-N") need confirm: true and provider_revision
+client.idea_issues.create(
+  42, provider: "app-27", identifier: "stable-id", provider_revision: "provider-revision", confirm: true
+)
+client.idea_issues.create(
+  42, provider: "app-27", title: "Export reports", request_id: "app-1", confirm: true,
+  provider_revision: "provider-revision"
+)
+
+# Sync control: PATCH with sync and explicit confirmation; returns the whole updated list
+client.idea_issues.update(42, 7, sync: false, confirm: true)
+client.idea_issues.update(42, 7, sync: true, confirm: true)
+
+# Refresh a link from its provider (takes no attributes and sends no body)
+client.idea_issues.refresh(42, 7)
+
+# Unlink with explicit confirmation in the DELETE JSON body
+client.idea_issues.unlink(42, 7, confirm: true)
+
+# Link 8 belongs to the external provider. Use its application's OAuth grant.
+require "securerandom"
+# Reuse the same caller-owned delivery_id and timestamp when repeating a delivery.
+delivery_id = SecureRandom.uuid
+timestamp = Time.now.to_i
+provider = GistAPI::Client.new(access_token: ENV.fetch("GIST_PROVIDER_OAUTH_TOKEN"))
+provider.idea_issues.status_event(
+  42, 8,
+  delivery_id: delivery_id,
+  timestamp: timestamp,
+  external_id: "ext-7",
+  state_type: "completed"
+)
+```
+
+`idea_issues.list` and `idea_issues.search` require `read_ideas` or a workspace API key (read-only keys can list and search); `idea_issues.create` requires `write_ideas` or a full workspace API key. They return the complete response body as a Hash, validated by the `issues` marker, without envelope unwrapping or paging: `list` and `create` preserve `issues`, `providers`, `github_destination`, `jira_destination` and unknown keys; `search` takes only `provider` (an external `app-N` id) and `query`. `create` is one operation for both linking an existing issue (via `identifier`) and creating a new issue (via `title` and a caller-owned `request_id`), and returns the updated list result. `confirm: true` is required on every creation and on Jira and external links; Linear and GitHub links reject it, and the gem never adds or infers confirmation. GitHub creation requires the `repository`, `repository_id` and `visibility` strings returned in `github_destination`; GitHub links may include `github_revision`. Jira links and creation require `jira_revision`, and Jira creation takes `fields` keyed by field ID with scalar string or number values. External links and creation require `provider_revision` from the provider metadata. Stale revisions, changed destinations or reused `request_id` values with a different payload raise a plain `GistAPI::ApiError` with status `409` and message `Check the linked issues and request ID`.
+
+The remaining mutations return the complete updated list result as a Hash validated by the `issues` marker, preserving `issues`, `providers`, `github_destination`, `jira_destination` and unknown keys. `update` requires `publish_feedback` or a full workspace API key and sends exactly `sync` and `confirm: true` (`false` is preserved and never inferred); `refresh` uses `write_ideas` or a full workspace API key, takes no attributes and sends a bodyless POST; `unlink` uses `write_ideas` or a full workspace API key and sends `confirm: true` in the DELETE JSON body, never the query string. Controlling links (`sync: true`) also need `publish_feedback` for refresh, status events and unlink. `status_event` uses `write_ideas` on a separate client authenticated with the linked external provider application's Gist OAuth grant—workspace keys and other OAuth applications get `403`—and returns the whole `{"accepted" => true}` body validated by the `accepted` marker; the caller owns `delivery_id` and `timestamp`, and repeating a duplicate completed delivery sends the same values without the client generating a new event. `update`, `refresh`, `status_event` and `unlink` do not apply business validation locally; server `422`, `409`, `404` and `403` errors raise typed errors. A missing or hidden idea or link raises `GistAPI::NotFoundError` (`404`, message `Couldn't find Idea_issue`). Writes and `search` are not retried after an uncertain delivery, read timeout, reset or 5xx (only 429 and pre-connection retries apply); `list` follows the GET retry rules.
+
+## Insights
+
+```ruby
+# List visible insights with optional q, origin, source_name, kind, idea_id,
+# from/to dates (YYYY-MM-DD) and paging (default per_page 50, max 60).
+insights = client.insights.list(
+  origin: "external", kind: "asked", idea_id: 7,
+  from: "2026-01-01", to: "2026-02-01", page: 1, per_page: 20
+)
+insights.each { |insight| puts insight["quote"] }
+insights.pages
+insights.next_page
+
+# Find one insight by id
+client.insights.find(42)
+
+# Capture external evidence (requires external insights enabled on the server)
+client.insights.create(
+  origin: "external",
+  kind: "asked",
+  quote: "Export all results",
+  said_at: "2026-12-01T09:00:00Z",
+  source_name: "Support call",
+  source_url: "https://example.org/cases/12",
+  external_id: "case-12",
+  idea_id: 7,
+  contact_id: 9,
+  request_id: "case-12"
+)
+
+# Capture exact evidence from a customer message in a Gist conversation
+client.insights.create(
+  origin: "gist",
+  conversation_id: 42,
+  message_id: 7,
+  quote: "Export all results",
+  quote_start: 0,
+  quote_length: 18,
+  kind: "asked",
+  idea_id: 7,
+  request_id: "gist-1"
+)
+
+# Correct an insight; explicit nil clears nullable links and attribution
+client.insights.update(42, kind: "struggled", quote: "Export selected rows", source_url: nil)
+client.insights.update(42, idea_id: nil, contact_id: nil)
+
+# Submit a confirmed transcript once with a caller-owned request ID.
+# The gem never adds confirmation, generates request IDs or polls for the result.
+transcript = client.insights.extract(
+  request_id: "interview-42",
+  confirm: true,
+  messages: [
+    { from: "teammate", text: "We export every Friday." },
+    { from: "customer", text: "Need a calendar for me@example.org" }
+  ]
+)
+transcript["status"] # => "queued"
+
+# Retrieve the current extraction state explicitly with the same full key and request ID.
+client.insights.extraction("interview-42")
+```
+
+`insights.list` and `insights.find` require the `read_insights` OAuth scope or a workspace API key (read-only keys can read). `insights.create` and `insights.update` require `write_insights` or a full workspace API key (read-only keys get `403`). An unavailable or hidden workspace, missing or foreign record, and disabled external capture raise `GistAPI::NotFoundError` (`404`). `insights.list` returns a `GistAPI::List` ordered by newest `said_at`; filters are `q`, `origin`, `source_name`, `kind`, `idea_id` and `from`/`to` dates, and page links retain them. `total_count` stays on the wire outside the page. Native captures send the conversation and message IDs with the exact normalized `quote` and integer `quote_start`/`quote_length` (zero offsets are preserved); external captures send `said_at` and nullable attribution. `request_id` is caller-owned and never generated: the same key and payload replay the existing insight, and the same key with a different payload raises a plain `409` `GistAPI::ApiError` (`code: "not_unique"`, field `request_id`). `update` accepts flat fields only: Gist-origin insights allow `kind` and `idea_id`, while external-origin insights also allow quote, `said_at`, contact and source fields. Explicit `nil` clears `idea_id` (any origin) and `contact_id`, `source_name`, `source_url` or `external_id` (external origin); omission keeps them. Writes are not retried after an uncertain delivery, read timeout, reset or 5xx.
+
+`insights.extract` posts a JSON transcript to `/insights/extractions` and unwraps the `extraction` object in any state (`queued`, `running`, `completed` or `failed`); `insights.extraction` fetches it by the same opaque `request_id`. Both require a full workspace API key for the same workspace, never an OAuth token or read-only key. Only the same full key can retrieve the result: another full key, or a missing or expired request ID, raises `GistAPI::NotFoundError` (`404`, message `Couldn't find Insight_extraction`). Extraction state lives for one hour from creation or its last state replacement; after expiry, `insights.extraction` returns `404` and resubmitting can queue new work. The client sends `request_id`, `confirm` and ordered `messages` exactly as supplied; it performs no transcript business validation, never infers `confirm: true`, never generates an ID, never polls, and never resubmits on timeout, conflict or 5xx. The server validates 1–500 ordered `{ from, text }` messages with at least one `customer`; missing confirmation returns `422`, a reused request ID with a different payload raises a plain `409` `GistAPI::ApiError` (`code: "not_unique"`, field `request_id`), and read-only keys get `403`. `extraction` percent-encodes the opaque ID once as one path segment, follows GET retries, and never sends a POST. Transcripts and credentials are not included in inspect output or error diagnostics.
+
+## Boards and roadmap
+
+```ruby
+# Boards are paging-only: page/per_page, default per_page 50, maximum 60.
+boards = client.boards.list(page: 1, per_page: 20)
+boards.each { |board| puts board["id"], board["name"] }
+boards.pages
+boards.next_page
+
+# Retrieve one board by id.
+client.boards.find(3)
+
+# List live roadmap posts; optional board_id and status filters plus paging.
+roadmap = client.roadmap.list(board_id: 3, status: "planned", page: 1, per_page: 20)
+roadmap.each { |post| puts post["id"], post["title"], post["status"] }
+roadmap.pages
+roadmap.next_page
+roadmap.auto_paging_each { |post| puts post["title"] }
+
+# Retrieve one live post by its public post ID (not the idea ID).
+client.roadmap.find(7)
+```
+
+`boards.list`, `boards.find`, `roadmap.list` and `roadmap.find` require the `read_ideas` OAuth scope or a workspace API key; read-only keys may read. The API needs Feedback availability and a ready portal; otherwise, and for a hidden workspace, it returns `404`. `boards.list` is paging only—passing board filters such as `board_id` or `q` is rejected by the server with `422` `GistAPI::UnprocessableEntityError`. `roadmap.list` accepts only `board_id` and `status` (`open`, `considering`, `planned`, `in_progress`, `shipped`, `not_planned`) plus paging, and returns only live published posts visible on the portal's roadmap (in progress, planned, considering when enabled, and recently shipped posts); unknown boards return an empty page while invalid filters or paging return `422`. Both lists return a `GistAPI::List`; filters and paging are kept in page links, `total_count` stays on the wire, and `next_page`/`auto_paging_each` fetch lazily. `roadmap.find` looks up by the public post ID, never the idea ID, and returns the live `id`, `title`, `body_html`, `board_id`, `status`, `votes` and `published_at`; a missing, draft or unpublished post raises `GistAPI::NotFoundError` (`404`, message `Couldn't find Public_roadmap`) without a draft lookup or fallback to `/posts`. The client does no business validation, rejects missing/blank/`.`/`..` path IDs locally with `ArgumentError`, percent-encodes path segments once, and follows the shared GET retry rules.
+
+## Posts
+
+```ruby
+# List private posts with optional state ("draft", "published" or "unpublished"),
+# idea_id and paging (default per_page 50, maximum 60).
+posts = client.posts.list(state: "draft", idea_id: 42, page: 1, per_page: 20)
+posts.each { |post| puts post["id"], post["draft"]["title"], post["state"] }
+posts.pages
+posts.next_page
+posts.auto_paging_each { |post| puts post["draft"]["title"] }
+
+# Retrieve one private post; draft and live payloads are separate fields.
+client.posts.find(7)
+
+# Create a draft post from an idea (idea_id only; duplicates raise 409).
+client.posts.create(idea_id: 42)
+
+# Replace the complete versioned draft; board_id and assignee_id accept nil.
+client.posts.update(
+  7,
+  title: "Export filtered reports",
+  body_html: "<p>Download the selected rows.</p>",
+  board_id: 3,
+  assignee_id: nil,
+  version: 1
+)
+
+# Preview version 2 and inspect the proposed publication before approving.
+preview = client.posts.preview(7, version: 2, status: "planned")
+p preview.reject { |key, _| key == "review" }
+print "Publish this version? [y/N] "
+if $stdin.gets&.strip&.downcase == "y"
+  client.posts.publish(7, version: 2, status: "planned", review: preview.fetch("review"))
+end
+
+# Unpublish an explicitly versioned post (version only).
+print "Unpublish post 9 at version 4? [y/N] "
+client.posts.unpublish(9, version: 4) if $stdin.gets&.strip&.downcase == "y"
+
+# Preview a status change with explicit update_both false, inspect it, then apply separately.
+status_preview = client.posts.status_preview(8, version: 4, status: "planned", update_both: false)
+p status_preview.reject { |key, _| key == "review" }
+print "Change this status? [y/N] "
+if $stdin.gets&.strip&.downcase == "y"
+  client.posts.change_status(
+    8,
+    version: 4,
+    status: "planned",
+    update_both: false,
+    review: status_preview.fetch("review")
+  )
+end
+```
+
+`posts.list`, `posts.find`, `posts.create`, `posts.update`, `posts.preview`, `posts.publish`, `posts.unpublish`, `posts.status_preview` and `posts.change_status` require the `publish_feedback` OAuth scope or a full workspace API key; read-only keys are denied even on GET (`403`), with `Feedback access denied` for reads and `This API key is read only` for writes. The API needs Feedback availability and a ready portal; otherwise, and for an unavailable or hidden workspace, it returns `404` (`Couldn't find Post`). `posts.list` returns a `GistAPI::List` of private posts with `total_count` on the wire; `state` and `idea_id` filters and paging are preserved in page links and `next_page`/`auto_paging_each` fetch lazily. `posts.find` returns the private post with separate `draft` and `live` objects (`live` is `nil` until published) and supports draft or published states. `posts.create` sends only `idea_id` and returns a new draft; creating another post for the same idea raises a plain `409` `GistAPI::ApiError` (`code: "not_valid"`, field `post`, message `Feedback changed or already exists`) and never updates the existing post. `posts.update` sends the complete flat draft with `title`, `body_html`, `board_id`, `assignee_id` and integer `version`; explicit `nil` clears `board_id` or `assignee_id`, a stale version raises `409`, and server validation returns `422`. `posts.preview` sends exact `version` and `status` and returns the unwrapped preview with `review`, warning fields and the draft snapshot without writing. `posts.publish` sends exact `version`, `status` and the caller-reviewed `review`; a stale or mismatched review or version raises plain `409` `GistAPI::ApiError` and never publishes. `posts.unpublish` sends only `version` and returns the unpublished post with its version incremented. `posts.status_preview` requires `version` and `status` plus optional strict boolean `update_both` (explicit `false` is preserved, and `true` needs a live post with sync disabled); `posts.change_status` requires the same `version`, `status`, `update_both` and the caller-approved `review` from the preview, and a stale review or version raises `409` without refreshing it. The client never infers approval, review, status, update_both or version, never chains preview to publish/change_status, rejects missing/blank/`.`/`..` path IDs locally with `ArgumentError`, and percent-encodes path segments once. Reads follow the shared GET retry rules; writes retry only 429 and pre-connection failures and are never retried after an uncertain delivery, read timeout, reset or 5xx.
+
+## Tickets
+
+```ruby
+# Ticket definitions (single page; archived: true selects archived types)
+client.ticket_types.list
+client.ticket_types.list(archived: true)
+client.ticket_types.find(7)
+client.ticket_types.find(7, archived: true)
+client.ticket_states.list # includes archived states
+
+# List and find tickets (kind: "customer" or "internal")
+tickets = client.tickets.list(kind: "internal", page: 1, per_page: 50, order_by: "updated_at", order: "desc")
+tickets.each { |ticket| puts ticket["title"] }
+client.tickets.find(7)
+
+# Follow an opaque cursor (including ascending updated_at cursors with a .bound suffix)
+first = client.tickets.list(kind: "internal", order_by: "updated_at", order: "asc", per_page: 50)
+cursor = first.pages["starting_after"]
+if cursor && !cursor.empty?
+  next_page = client.tickets.list(
+    kind: "internal", order_by: "updated_at", order: "asc", per_page: 50,
+    starting_after: cursor
+  )
+end
+
+# Search tickets with filter_query criteria and time filters in the query
+results = client.tickets.search(
+  [{ criteria: [{ key: "kind", operator: "=", value: "internal" }] }],
+  created_since: 1_735_000_000, updated_since: 1_735_000_100, per_page: 50
+)
+results.next_page
+results.auto_paging_each { |ticket| puts ticket["id"] }
+
+# Create customer and internal tickets (full key or OAuth write_tickets;
+# customer creation and conversion also require write_conversations)
+client.tickets.create(
+  ticket_type_id: 9, title: "Refund", contact: { email: "ada@example.com" },
+  message: { body: "I was charged twice", from: { type: "contact" } },
+  teammate_id: 5
+)
+client.tickets.create(
+  ticket_type_id: 10, title: "Stock", contact: { id: 42 },
+  conversation_id: 101, team_assigned_id: nil, teammate_assigned_id: 9
+)
+
+# Convert a conversation to a customer ticket; a duplicate conversion raises
+# GistAPI::ApiError with status 409 and the existing ticket in error.body
+client.conversations.convert_to_ticket(101, ticket_type_id: 9, teammate_id: 9)
+client.conversations.convert_to_ticket(
+  101, ticket_type_id: 9, skip_notifications: false, fields: { "14" => "Billing" }
+)
+
+# Update a ticket (updates omit contact, message and assignment overrides)
+client.tickets.update(7, title: "Recount", description: nil, fields: { "14" => "Billing" })
+client.tickets.update(7, ticket_state_id: 3, skip_notifications: false, from: { type: "bot" })
+
+# Read private notes on an internal ticket (read_tickets or read-only key)
+notes = client.tickets.messages(7, page: 1, per_page: 50, order_by: "created_at", order: "desc")
+notes.each { |note| puts note["author"]["type"], note["body"] }
+notes.next_page
+
+# Add a private note (actor required; replies are rejected; never posts to the conversation)
+client.tickets.add_note(7, teammate_id: 5, body: "Stock checked", message_type: "note")
+client.tickets.add_note(7, from: { type: "bot" }, body: "Automated stock check")
+
+# Assign to a teammate or team, or clear the assignment with null
+client.tickets.assign(7, assignee_id: 5, from: { type: "bot" })
+client.tickets.assign(7, assignee_id: 9, assignee_type: "team")
+client.tickets.assign(7, assignee_id: nil)
+
+# Change state; snoozing needs a future Unix timestamp
+client.tickets.change_status(
+  7, state: "snoozed", snooze_until: Time.now.to_i + 3600, email: "ada@example.com"
+)
+client.tickets.change_status(7, state: "closed", from: { type: "bot" })
+
+# Link or unlink an inbox conversation (conversation_id goes in the JSON body;
+# unlink never sends it in the query string)
+client.tickets.link(7, conversation_id: 42, from: { type: "bot" })
+client.tickets.unlink(7, conversation_id: 42, teammate_id: 5)
+
+# Ticket 8 is already linked to a customer conversation and has a shareable type.
+client.tickets.share(8)
+# Alternatively, client.tickets.share(8, email: "ada@example.com")
+
+# Delete an internal ticket and return the deleted ticket (actor optional)
+client.tickets.delete(7)
+# Alternatively, client.tickets.delete(7, from: { type: "bot" })
+```
+
+`ticket_types.list`, `ticket_types.find`, `ticket_states.list`, `tickets.list`, `tickets.search`, `tickets.find` and `tickets.messages` require the `read_tickets` OAuth scope or a workspace API key (read-only keys can read, including `tickets.search` and private notes). `tickets.create`, `tickets.update`, `tickets.add_note`, `tickets.assign`, `tickets.change_status`, `tickets.link`, `tickets.unlink`, `tickets.share`, `tickets.delete` and `conversations.convert_to_ticket` require a full workspace API key or OAuth `write_tickets`; customer creation and conversion also require `write_conversations`. `tickets.create` accepts a customer ticket with `contact` and `message` (from the contact or an active teammate) or an internal ticket with `conversation_id`, `team_assigned_id` and `teammate_assigned_id`; an omitted `team_assigned_id` uses the ticket type's default team, while explicit `nil` keeps no team. `tickets.update` rejects contact, message and assignment overrides, preserves `false` `skip_notifications` and passes custom `fields` through. A duplicate `conversations.convert_to_ticket` raises plain `GistAPI::ApiError` with status `409` and the existing ticket under `"ticket"` in `error.body`. The private activity calls act on internal tickets only; a customer ticket raises `GistAPI::UnprocessableEntityError` (422, `use_conversation`) instead of touching its conversation. `tickets.messages` returns a `GistAPI::List` of private notes newest first; an empty result is `{"messages" => [], "pages" => {}}`, and cursor pages follow `pages["next"]` via GET. `tickets.add_note` requires an actor (`teammate_id`, `email`, or `from` with bot/teammate identity) and rejects `message_type` other than `"note"` with 422 `internal_ticket_notes_only`; `tickets.assign` accepts `assignee_id` (`nil` clears) and `assignee_type: "team"`; `tickets.change_status` accepts `state` `"open"`, `"closed"` or `"snoozed"` with a future Unix `snooze_until` for snoozed. `tickets.link`, `tickets.unlink`, `tickets.share` and `tickets.delete` also act on internal tickets only and accept optional actor fields (`teammate_id`, `email` or `from`). `tickets.link` sends `conversation_id` in the POST body and surfaces server refusals such as `other_contact`, `already_linked` and `shared`; `tickets.unlink` sends `conversation_id` in the DELETE JSON body (never the query string; a missing or non-JSON value returns 400 `invalid_parameters`) and surfaces the server's 422 `shared` refusal (`A shared ticket cannot be unlinked or moved.`). `tickets.share` sends an empty JSON object when attrs are omitted and surfaces refusals such as `already_shared`; `tickets.delete` omits the body and `Content-Type` when attrs are omitted and returns the deleted ticket from its 200 `ticket` envelope. Writes are not retried after an uncertain delivery, read timeout, reset or 5xx. `ticket_types` and `ticket_states` are single-page lists with no `pages` metadata. `tickets.list` and `tickets.search` return a `GistAPI::List`; an empty result comes back as `{"tickets" => {}}` and an empty list. `per_page` defaults to 50 and is capped at 150; `sort` or `order_by` accepts `updated_at` or `created_at` and `order` accepts `asc` or `desc`. Cursor pages return `pages["starting_after"]` and `pages["next"]`; `next_page` and `auto_paging_each` follow `pages["next"]`. `tickets.search` takes the `filter_query` array as its first argument and sends paging plus `created_since`/`updated_since` in the query; cursor pages re-POST the same original JSON body.
 
 ## Assets
 
@@ -435,7 +824,19 @@ client.news_items.create(
 )
 client.news_items.update(1, 4, translations: { en: { title: "Updated reports" } })
 client.news_items.delete(1, 4)
+
+# Preview shipping ideas 42 and 57 in news center 3 without publishing.
+# The request takes the news center slug ID only (never a news item ID).
+preview = client.news_items.shipping_preview(
+  3,
+  idea_ids: [42, 57],
+  ship_posts_on_publish: false
+)
+preview["review"]
+preview["changes"]
 ```
+
+`news_items.shipping_preview` requires a full workspace API key with publish access: OAuth tokens get `401` and read-only keys get `403`. Pass the news center slug ID and ordered `idea_ids` plus optional `ship_posts_on_publish`; explicit `false` is preserved and omission stays omitted. `idea_ids` must contain 1–20 distinct positive IDs, and server validation (including duplicates) returns `422` (`Invalid News shipping parameters`). The call returns the unwrapped `preview` with `review`, ordered `changes` and unknown fields, never publishes or creates a news item, and makes no follow-up request. The client rejects missing/blank/`.`/`..` center IDs, non-Hash attributes and any `shipping_review` key locally with `ArgumentError` before I/O, never sending `shipping_review`. The POST retries only 429 and pre-connection failures and is never retried after an uncertain delivery, read timeout, reset or 5xx.
 
 ## Ecommerce
 

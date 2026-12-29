@@ -626,4 +626,87 @@ RSpec.describe GistAPI::Transport do
       cleanup&.call
     end
   end
+
+  describe "wire serialization" do
+    around do |example|
+      WebMock.disable_net_connect!(allow_localhost: true)
+      example.run
+    ensure
+      WebMock.disable_net_connect!(allow_localhost: false)
+    end
+
+    def capture_wire_request(response_body)
+      server = TCPServer.new("127.0.0.1", 0)
+      captured = {}
+      thread = Thread.new do
+        socket = server.accept
+        headers = socket.gets("\r\n\r\n")
+        length = headers[/^Content-Length:\s*(\d+)/i, 1].to_i
+        captured[:headers] = headers
+        captured[:body] = length.positive? ? socket.read(length) : ""
+        socket.write(
+          "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" \
+          "Content-Length: #{response_body.bytesize}\r\nConnection: close\r\n\r\n#{response_body}"
+        )
+        socket.close
+      end
+      result = yield server.addr[1]
+      thread.join(2)
+      [result, captured.fetch(:headers), captured.fetch(:body)]
+    ensure
+      server&.close
+      thread&.join(1)
+    end
+
+    it "sends a bodyless POST with no Content-Type or body" do
+      result, headers, body = capture_wire_request(JSON.generate("issues" => [])) do |port|
+        client = GistAPI::Client.new(
+          access_token: "offline",
+          base_url: "http://127.0.0.1:#{port}",
+          max_retries: 0
+        )
+        client.idea_issues.refresh(42, 7)
+      end
+
+      expect(result).to eq("issues" => [])
+      expect(headers).to start_with("POST /ideas/42/issues/7/refresh HTTP/1.1\r\n")
+      expect(headers).not_to match(/^Content-Type:/i)
+      expect(body).to eq("")
+    end
+
+    it "keeps JSON Content-Type and body on POST" do
+      result, headers, body = capture_wire_request(JSON.generate("contact" => { "id" => 7 })) do |port|
+        GistAPI::Transport.new(
+          access_token: "offline",
+          base_url: "http://127.0.0.1:#{port}",
+          open_timeout: 5,
+          read_timeout: 30,
+          max_retries: 0
+        ).request(:post, "/contacts", body: { email: "a@example.com" })
+      end
+
+      expect(result).to eq("contact" => { "id" => 7 })
+      expect(headers).to match(%r{^Content-Type: application/json\r$}i)
+      expect(body).to eq(JSON.generate(email: "a@example.com"))
+    end
+
+    it "keeps multipart Content-Type, Content-Length and body on upload" do
+      multipart = { field: "file", filename: "a.png", content_type: "image/png", data: "abc" }
+      result, headers, body = capture_wire_request(JSON.generate("asset" => { "id" => 1 })) do |port|
+        GistAPI::Transport.new(
+          access_token: "offline",
+          base_url: "http://127.0.0.1:#{port}",
+          open_timeout: 5,
+          read_timeout: 30,
+          max_retries: 0
+        ).request(:post, "/assets", multipart: multipart, expect: "asset")
+      end
+
+      expect(result).to eq("asset" => { "id" => 1 })
+      expect(headers).to match(%r{^Content-Type: multipart/form-data; boundary=GistAPI-[0-9a-f]{32}\r$}i)
+      expect(headers).to match(/^Content-Length: #{body.bytesize}\r$/i)
+      expect(body).to include("Content-Disposition: form-data; name=\"file\"; filename=\"a.png\"")
+      expect(body).to include("\r\n\r\nabc\r\n")
+    end
+  end
 end

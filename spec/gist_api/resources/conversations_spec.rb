@@ -547,4 +547,105 @@ RSpec.describe GistAPI::Resources::Conversations do
       ).to have_been_made.once
     end
   end
+
+  describe "#convert_to_ticket" do
+    let(:ticket) do
+      {
+        "id" => 7,
+        "number" => 42,
+        "kind" => "customer",
+        "title" => "Charged twice",
+        "conversation_id" => 42,
+        "team_assigned_id" => nil,
+        "teammate_assigned_id" => nil
+      }
+    end
+
+    it "posts conversion attributes and unwraps the 201 ticket envelope" do
+      url = "https://api.getgist.com/conversations/42/convert"
+      payload = {
+        "ticket_type_id" => 9,
+        "title" => "Charged twice",
+        "skip_notifications" => false,
+        "teammate_id" => 5
+      }
+      stub_request(:post, url)
+        .with(
+          body: JSON.generate(payload),
+          headers: { "Authorization" => "Bearer tok", "Content-Type" => "application/json" }
+        )
+        .to_return(status: 201, body: JSON.generate("ticket" => ticket))
+
+      result = client.conversations.convert_to_ticket(
+        42, ticket_type_id: 9, title: "Charged twice", skip_notifications: false, teammate_id: 5
+      )
+
+      expect(result).to eq(ticket)
+      expect(
+        a_request(:post, url).with(
+          body: JSON.generate(payload),
+          headers: { "Authorization" => "Bearer tok", "Content-Type" => "application/json" }
+        )
+      ).to have_been_made.once
+    end
+
+    it "keeps the existing ticket in a duplicate conversion's 409 error" do
+      url = "https://api.getgist.com/conversations/42/convert"
+      payload = JSON.generate("ticket_type_id" => 9)
+      stub_request(:post, url).with(body: payload).to_return(
+        status: 201, body: JSON.generate("ticket" => ticket)
+      ).then.to_return(status: 409, body: JSON.generate("ticket" => ticket))
+
+      first = client.conversations.convert_to_ticket(42, ticket_type_id: 9)
+      expect(first).to eq(ticket)
+
+      expect { client.conversations.convert_to_ticket(42, ticket_type_id: 9) }
+        .to raise_error(GistAPI::ApiError) do |error|
+          expect(error).to be_instance_of(GistAPI::ApiError)
+          expect(error.status).to eq(409)
+          expect(error.message).to eq("HTTP 409")
+          expect(JSON.parse(error.body)).to eq("ticket" => ticket)
+        end
+      expect(a_request(:post, url).with(body: payload)).to have_been_made.twice
+      expect(a_request(:post, url)).to have_been_made.twice
+    end
+  end
+
+  describe "ticket conversion failures and local validation" do
+    it "rejects invalid conversation ids before making any request" do
+      [nil, "", " ", ".", ".."].each do |invalid|
+        message = [nil, "", " "].include?(invalid) ? "conversation_id is required" : "conversation_id is invalid"
+        expect { client.conversations.convert_to_ticket(invalid, ticket_type_id: 9) }
+          .to raise_error(ArgumentError, message)
+      end
+      expect(a_request(:post, %r{\Ahttps://api\.getgist\.com/conversations/})).not_to have_been_made
+    end
+
+    it "maps scope denial and never replays a conversion after a lost response" do
+      url = "https://api.getgist.com/conversations/42/convert"
+      payload = JSON.generate("ticket_type_id" => 9)
+      stub_request(:post, url).with(body: payload).to_return(
+        status: 403,
+        body: JSON.generate("errors" => [{ "code" => "action_forbidden", "message" => "Forbidden" }])
+      )
+
+      expect { client.conversations.convert_to_ticket(42, ticket_type_id: 9) }
+        .to raise_error(GistAPI::PermissionError) do |error|
+          expect(error.status).to eq(403)
+          expect(error.code).to eq("action_forbidden")
+          expect(error.message).to eq("Forbidden")
+        end
+      expect(a_request(:post, url)).to have_been_made.once
+
+      retrying = GistAPI::Client.new(access_token: "tok", max_retries: 2)
+      lost_url = "https://api.getgist.com/conversations/43/convert"
+      stub_request(:post, lost_url).with(body: payload).to_raise(Net::ReadTimeout)
+
+      expect { retrying.conversations.convert_to_ticket(43, ticket_type_id: 9) }
+        .to raise_error(GistAPI::ConnectionError) do |error|
+          expect(error.cause).to be_a(Net::ReadTimeout)
+        end
+      expect(a_request(:post, lost_url)).to have_been_made.once
+    end
+  end
 end

@@ -24,6 +24,17 @@ module GistAPI
                 :deals,
                 :articles,
                 :collections,
+                :help_center,
+                :article_redirects,
+                :ideas,
+                :idea_issues,
+                :insights,
+                :boards,
+                :roadmap,
+                :posts,
+                :ticket_types,
+                :ticket_states,
+                :tickets,
                 :assets,
                 :news_centers,
                 :news_items,
@@ -79,6 +90,17 @@ module GistAPI
     def build_content_resources
       @articles = Resources::Articles.new(@transport)
       @collections = Resources::Collections.new(@transport)
+      @help_center = Resources::HelpCenter.new(@transport)
+      @article_redirects = Resources::ArticleRedirects.new(@transport)
+      @ideas = Resources::Ideas.new(@transport)
+      @idea_issues = Resources::IdeaIssues.new(@transport)
+      @insights = Resources::Insights.new(@transport)
+      @boards = Resources::Boards.new(@transport)
+      @roadmap = Resources::Roadmap.new(@transport)
+      @posts = Resources::Posts.new(@transport)
+      @ticket_types = Resources::TicketTypes.new(@transport)
+      @ticket_states = Resources::TicketStates.new(@transport)
+      @tickets = Resources::Tickets.new(@transport)
       @assets = Resources::Assets.new(@transport)
       @news_centers = Resources::NewsCenters.new(@transport)
       @news_items = Resources::NewsItems.new(@transport)
