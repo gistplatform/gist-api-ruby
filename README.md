@@ -470,6 +470,8 @@ end
 
 ## Idea issue links
 
+Choose one link or creation example below. Use your workspace’s current destinations and revisions. Set `confirm: true` only after approval and supply a unique `request_id` for each new issue.
+
 ```ruby
 # List linked issues and the provider/destination metadata (whole response, no paging)
 result = client.idea_issues.list(42)
