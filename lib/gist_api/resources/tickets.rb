@@ -19,6 +19,14 @@ module GistAPI
       def find(id)
         http_get(path("tickets", require_id!(id)), envelope: "ticket")
       end
+
+      def create(attrs = nil, **kwargs)
+        http_post("/tickets", attributes(attrs, kwargs), envelope: "ticket")
+      end
+
+      def update(id, attrs = nil, **kwargs)
+        http_patch(path("tickets", require_id!(id)), attributes(attrs, kwargs), envelope: "ticket")
+      end
     end
   end
 end
