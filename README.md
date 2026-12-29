@@ -529,12 +529,13 @@ client.idea_issues.refresh(42, 7)
 # Unlink with explicit confirmation in the DELETE JSON body
 client.idea_issues.unlink(42, 7, confirm: true)
 
-# Status events use the linked provider application's OAuth client, not a workspace key.
+# Link 8 belongs to the external provider. Use its application's OAuth grant.
+require "securerandom"
 # Reuse the same caller-owned delivery_id and timestamp when repeating a delivery.
 provider = GistAPI::Client.new(access_token: ENV.fetch("GIST_PROVIDER_OAUTH_TOKEN"))
 provider.idea_issues.status_event(
-  42, 7,
-  delivery_id: "123e4567-e89b-12d3-a456-426614174000",
+  42, 8,
+  delivery_id: SecureRandom.uuid,
   timestamp: Time.now.to_i,
   external_id: "ext-7",
   state_type: "completed"
