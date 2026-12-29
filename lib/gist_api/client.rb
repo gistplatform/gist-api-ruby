@@ -24,6 +24,7 @@ module GistAPI
                 :deals,
                 :articles,
                 :collections,
+                :help_center,
                 :article_redirects,
                 :assets,
                 :news_centers,
@@ -80,6 +81,7 @@ module GistAPI
     def build_content_resources
       @articles = Resources::Articles.new(@transport)
       @collections = Resources::Collections.new(@transport)
+      @help_center = Resources::HelpCenter.new(@transport)
       @article_redirects = Resources::ArticleRedirects.new(@transport)
       @assets = Resources::Assets.new(@transport)
       @news_centers = Resources::NewsCenters.new(@transport)

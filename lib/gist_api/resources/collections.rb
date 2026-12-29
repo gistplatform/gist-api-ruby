@@ -22,6 +22,20 @@ module GistAPI
       def delete(id)
         http_delete(path("collections", require_id!(id)), expect: "message")
       end
+
+      def contents(collection_id, **params)
+        list_at(contents_path(collection_id), params, "items")
+      end
+
+      def update_contents(collection_id, attrs = nil, **kwargs)
+        http_patch(contents_path(collection_id), attributes(attrs, kwargs), expect: "success")
+      end
+
+      private
+
+      def contents_path(collection_id)
+        path("collections", require_id!(collection_id, "collection_id"), "contents")
+      end
     end
   end
 end

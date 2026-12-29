@@ -203,6 +203,7 @@ RSpec.describe GistAPI::Client do
         deals: GistAPI::Resources::Deals,
         articles: GistAPI::Resources::Articles,
         collections: GistAPI::Resources::Collections,
+        help_center: GistAPI::Resources::HelpCenter,
         article_redirects: GistAPI::Resources::ArticleRedirects,
         assets: GistAPI::Resources::Assets,
         news_centers: GistAPI::Resources::NewsCenters,

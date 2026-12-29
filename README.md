@@ -1,6 +1,6 @@
 # gist_api
 
-A dependency-free Ruby client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles, collections and article redirects, news, file uploads and ecommerce.
+A dependency-free Ruby client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles, collections, help center contents and article redirects, news, file uploads and ecommerce.
 
 ## Installation
 
@@ -71,7 +71,7 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `tags` | Yes |
 | `teams`, `teammates` | Yes |
 | `client.token_info` | Yes, with any valid token |
-| Everything else: `events.track`, subscription types, segments, forms, campaigns, companies, company properties, notes, deals, pipelines, stages, articles, collections, article redirects, assets, news, ecommerce | No: API key only |
+| Everything else: `events.track`, subscription types, segments, forms, campaigns, companies, company properties, notes, deals, pipelines, stages, articles, collections, `help_center`, article redirects, assets, news, ecommerce | No: API key only |
 
 Read-only API keys allow GET requests and `conversations.search`; any other call raises `GistAPI::PermissionError` (`403`).
 
@@ -397,7 +397,21 @@ client.collections.create(translations: { en: { name: "Billing" } }, parent_coll
 # collections.update currently returns 500 from the API (fixed server-side separately)
 client.collections.update("getting-started", translations: { en: { name: "Getting started" } })
 client.collections.delete("getting-started") # => {"message"=>…}
+
+# Collection and Help Center home contents (read language, page and per_page)
+page = client.collections.contents("42", language: "en", page: 1, per_page: 50)
+page.each { |item| puts item["position"], item["type"], item["id"] }
+client.help_center.contents(language: "en")
+
+# Updates send only a JSON object with one of order, move or remove
+client.collections.update_contents("42", move: ["article_7", { type: "collection", id: 8 }], position: 1)
+client.collections.update_contents("42", order: ["article_7", "collection_8"])
+client.collections.update_contents("42", remove: ["collection_8"])
+client.help_center.update_contents(order: ["collection_42", "collection_57"])
+client.help_center.update_contents(remove: ["collection_57"])
 ```
+
+Contents reads return `items` and a `page` hash. Updates accept exactly one of `order`, `move` or `remove`; `position` is allowed only with `move`, `order` must list every slot, `move`/`remove` take 1–100 unique entries, and home or `remove` accepts collections only. Entries are `article_N`/`collection_N` strings or `{ type: "article" | "collection", id: N }` objects and are sent unchanged. Updates return `{"success"=>true}` or raise `GistAPI::UnprocessableEntityError` for invalid combinations. These contents endpoints need a workspace API key; read-only keys can read but not update.
 
 Until the API is fixed:
 - The page links of `articles.search` drop `search_text`, so `next_page` returns unfiltered results. Pass `page:` yourself.
