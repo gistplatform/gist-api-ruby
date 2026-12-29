@@ -75,7 +75,7 @@ RSpec.describe GistAPI::Resources::ArticleRedirects do
   end
 
   describe "#find" do
-    it "fetches a redirect by id and unwraps the redirect envelope" do
+    it "fetches a redirect and unwraps the redirect envelope" do
       url = "https://api.getgist.com/article_redirects/8"
       stub_request(:get, url).to_return(
         status: 200,

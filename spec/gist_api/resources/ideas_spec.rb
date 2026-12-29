@@ -30,7 +30,7 @@ RSpec.describe GistAPI::Resources::Ideas do
   end
 
   describe "#list" do
-    it "requests ideas with filters and returns an ideas List" do
+    it "sends filters and paging and returns an ideas List" do
       url = "https://api.getgist.com/ideas?q=export+report&status=open&page=2&per_page=20"
       page = { "first" => url, "last" => url }
       stub_request(:get, url)

@@ -203,7 +203,7 @@ RSpec.describe GistAPI::Resources::Collections do
   end
 
   describe "#update_contents" do
-    it "patches contents JSON and returns the whole success body" do
+    it "patches JSON and returns the whole success body" do
       url = "https://api.getgist.com/collections/42/contents"
       payload = { "order" => %w[article_7 collection_8] }
       body = { "success" => true }

@@ -42,7 +42,7 @@ RSpec.describe GistAPI::Resources::HelpCenter do
   end
 
   describe "#update_contents" do
-    it "patches contents JSON and returns the whole success body" do
+    it "patches JSON and returns the whole success body" do
       url = "https://api.getgist.com/help_center/contents"
       payload = { "order" => %w[collection_42 collection_57] }
       body = { "success" => true }
