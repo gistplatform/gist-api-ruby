@@ -445,7 +445,7 @@ RSpec.describe GistAPI::Resources::IdeaIssues do
       }
       not_found = {
         "errors" => [
-          { "code" => "not_found", "field" => nil, "value" => nil, "message" => "Couldn't find IdeaIssue" }
+          { "code" => "not_found", "field" => nil, "value" => nil, "message" => "Couldn't find Idea_issue" }
         ]
       }
       unavailable = {
@@ -518,7 +518,7 @@ RSpec.describe GistAPI::Resources::IdeaIssues do
       expect { client.idea_issues.list(45) }.to raise_error(GistAPI::NotFoundError) do |error|
         expect(error.status).to eq(404)
         expect(error.code).to eq("not_found")
-        expect(error.message).to eq("Couldn't find IdeaIssue")
+        expect(error.message).to eq("Couldn't find Idea_issue")
       end
       expect { client.idea_issues.search(46, provider: "linear", query: "Export") }
         .to raise_error(GistAPI::UnprocessableEntityError) do |error|
@@ -1128,7 +1128,7 @@ RSpec.describe GistAPI::Resources::IdeaIssues do
       }
       not_found = {
         "errors" => [
-          { "code" => "not_found", "field" => nil, "value" => nil, "message" => "Couldn't find IdeaIssue" }
+          { "code" => "not_found", "field" => nil, "value" => nil, "message" => "Couldn't find Idea_issue" }
         ]
       }
       shared_errors = { "errors" => ["Something went wrong. Please try again later."] }
@@ -1228,7 +1228,7 @@ RSpec.describe GistAPI::Resources::IdeaIssues do
         .to raise_error(GistAPI::NotFoundError) do |error|
           expect(error.status).to eq(404)
           expect(error.code).to eq("not_found")
-          expect(error.message).to eq("Couldn't find IdeaIssue")
+          expect(error.message).to eq("Couldn't find Idea_issue")
         end
       expect { client.idea_issues.update(48, 7, sync: false, confirm: true) }
         .to raise_error(GistAPI::UnprocessableEntityError) do |error|

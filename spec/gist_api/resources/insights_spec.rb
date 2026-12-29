@@ -905,7 +905,7 @@ RSpec.describe GistAPI::Resources::Insights do
         "errors" => [
           {
             "code" => "not_found", "field" => nil, "value" => nil,
-            "message" => "Couldn't find InsightExtraction"
+            "message" => "Couldn't find Insight_extraction"
           }
         ]
       }
@@ -946,7 +946,7 @@ RSpec.describe GistAPI::Resources::Insights do
         .to raise_error(GistAPI::NotFoundError) do |error|
         expect(error.status).to eq(404)
         expect(error.code).to eq("not_found")
-        expect(error.message).to eq("Couldn't find InsightExtraction")
+        expect(error.message).to eq("Couldn't find Insight_extraction")
         expect(error.full_message).not_to include("other-full-key")
       end
       expect { client.insights.extraction("bad.id") }

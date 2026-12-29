@@ -13,11 +13,14 @@ module GistAPI
         request = net_request_class(method).new(request_uri, headers)
         request.body = multipart_body(multipart, boundary)
         request["Content-Length"] = request.body.bytesize.to_s
-      else
-        headers["Content-Type"] = "application/json" unless body.nil?
-        request = net_request_class(method).new(request_uri, headers)
-        request.body = JSON.generate(body) unless body.nil?
+        return request
       end
+      # Net::HTTP::Post adds a form Content-Type when no body is set.
+      return Net::HTTPGenericRequest.new("POST", false, true, request_uri, headers) if method == :post && body.nil?
+
+      headers["Content-Type"] = "application/json" unless body.nil?
+      request = net_request_class(method).new(request_uri, headers)
+      request.body = JSON.generate(body) unless body.nil?
       request
     end
 
