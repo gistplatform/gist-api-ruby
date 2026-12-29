@@ -31,6 +31,7 @@ module GistAPI
                 :insights,
                 :boards,
                 :roadmap,
+                :posts,
                 :ticket_types,
                 :ticket_states,
                 :tickets,
@@ -96,6 +97,7 @@ module GistAPI
       @insights = Resources::Insights.new(@transport)
       @boards = Resources::Boards.new(@transport)
       @roadmap = Resources::Roadmap.new(@transport)
+      @posts = Resources::Posts.new(@transport)
       @ticket_types = Resources::TicketTypes.new(@transport)
       @ticket_states = Resources::TicketStates.new(@transport)
       @tickets = Resources::Tickets.new(@transport)
