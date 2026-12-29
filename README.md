@@ -1,6 +1,6 @@
 # gist_api
 
-A dependency-free Ruby client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles, collections, help center contents and article redirects, news, file uploads and ecommerce.
+A dependency-free Ruby client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles, collections, help center contents and article redirects, tickets, news, file uploads and ecommerce.
 
 ## Installation
 
@@ -70,6 +70,7 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `events.list` | Yes |
 | `tags` | Yes |
 | `teams`, `teammates` | Yes |
+| `ticket_types`, `ticket_states`, `tickets` | Yes, with the `read_tickets` scope |
 | `client.token_info` | Yes, with any valid token |
 | Everything else: `events.track`, subscription types, segments, forms, campaigns, companies, company properties, notes, deals, pipelines, stages, articles, collections, `help_center`, article redirects, assets, news, ecommerce | No: API key only |
 
@@ -438,6 +439,32 @@ client.article_redirects.delete(8) # => {"id"=>8, "deleted"=>true}
 ```
 
 These endpoints require a workspace API key; OAuth tokens are rejected. Read-only keys can list and find redirects but cannot create, update or delete them. `update` accepts only destination fields (`target_type`, `target_id`, `anchor`), and `delete` returns the whole `{"id", "deleted"}` body rather than a wrapped redirect.
+
+## Tickets
+
+```ruby
+# Ticket definitions (single page; archived: true selects archived types)
+client.ticket_types.list
+client.ticket_types.list(archived: true)
+client.ticket_types.find(7)
+client.ticket_types.find(7, archived: true)
+client.ticket_states.list # includes archived states
+
+# List and find tickets (kind: "customer" or "internal")
+tickets = client.tickets.list(kind: "internal", page: 1, per_page: 50, order_by: "updated_at", order: "desc")
+tickets.each { |ticket| puts ticket["title"] }
+client.tickets.find(7)
+
+# Follow an opaque cursor (including ascending updated_at cursors with a .bound suffix)
+first = client.tickets.list(kind: "internal", order_by: "updated_at", order: "asc", per_page: 50)
+next_page = first.next_page
+client.tickets.list(
+  kind: "internal", order_by: "updated_at", order: "asc", per_page: 50,
+  starting_after: first.pages["starting_after"]
+)
+```
+
+`ticket_types.list`, `ticket_types.find`, `ticket_states.list`, `tickets.list` and `tickets.find` require the `read_tickets` OAuth scope or a workspace API key (read-only keys can read). `ticket_types` and `ticket_states` are single-page lists with no `pages` metadata. `tickets.list` returns a `GistAPI::List`; an empty result comes back as `{"tickets" => {}}` and an empty list. `per_page` defaults to 50 and is capped at 150; `sort` or `order_by` accepts `updated_at` or `created_at` and `order` accepts `asc` or `desc`. Cursor pages return `pages["starting_after"]` and `pages["next"]`; `next_page` and `auto_paging_each` follow `pages["next"]`.
 
 ## Assets
 

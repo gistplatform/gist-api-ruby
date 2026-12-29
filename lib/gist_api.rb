@@ -34,6 +34,9 @@ require_relative "gist_api/resources/subscription_types"
 require_relative "gist_api/resources/tags"
 require_relative "gist_api/resources/teams"
 require_relative "gist_api/resources/teammates"
+require_relative "gist_api/resources/ticket_states"
+require_relative "gist_api/resources/ticket_types"
+require_relative "gist_api/resources/tickets"
 require_relative "gist_api/client"
 
 module GistAPI
