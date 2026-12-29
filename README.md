@@ -820,7 +820,19 @@ client.news_items.create(
 )
 client.news_items.update(1, 4, translations: { en: { title: "Updated reports" } })
 client.news_items.delete(1, 4)
+
+# Preview shipping ideas 42 and 57 in news center 3 without publishing.
+# The request takes the news center slug ID only (never a news item ID).
+preview = client.news_items.shipping_preview(
+  3,
+  idea_ids: [42, 57],
+  ship_posts_on_publish: false
+)
+preview["review"]
+preview["changes"]
 ```
+
+`news_items.shipping_preview` requires a full workspace API key with publish access: OAuth tokens get `401` and read-only keys get `403`. Pass the news center slug ID and ordered `idea_ids` plus optional `ship_posts_on_publish`; explicit `false` is preserved and omission stays omitted. `idea_ids` must contain 1–20 distinct positive IDs, and server validation (including duplicates) returns `422` (`Invalid News shipping parameters`). The call returns the unwrapped `preview` with `review`, ordered `changes` and unknown fields, never publishes or creates a news item, and makes no follow-up request. The client rejects missing/blank/`.`/`..` center IDs, non-Hash attributes and any `shipping_review` key locally with `ArgumentError` before I/O, never sending `shipping_review`. The POST retries only 429 and pre-connection failures and is never retried after an uncertain delivery, read timeout, reset or 5xx.
 
 ## Ecommerce
 
