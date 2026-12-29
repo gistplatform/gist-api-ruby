@@ -59,7 +59,7 @@ Invalid options (blank or malformed token, non-HTTP base URL or one with credent
 
 ## Authentication
 
-Use an API key from the Gist dashboard: [Settings → API key](https://app.getgist.com/projects/_/settings/api-key). API keys work on every endpoint.
+Use an API key from the Gist dashboard: [Settings → API key](https://app.getgist.com/projects/_/settings/api-key). API keys work on every endpoint except `idea_issues.status_event`, which requires the linked external provider application's Gist OAuth grant.
 
 OAuth access tokens work only on the resources an app's scopes cover; elsewhere the API returns `401` (`GistAPI::AuthenticationError`).
 

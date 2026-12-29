@@ -1001,4 +1001,25 @@ RSpec.describe GistAPI::Resources::Insights do
       end
     end
   end
+
+  it "rejects invalid UTF-8 transcript text before any request without leaking it" do
+    marker = "Need a calendar for me@example.org"
+    payload = {
+      "request_id" => "interview-invalid-utf8",
+      "confirm" => true,
+      "messages" => [
+        { "from" => "customer", "text" => "#{marker} \xFF" },
+        { "from" => "teammate", "text" => "Another private sentence" }
+      ]
+    }
+
+    expect { client.insights.extract(payload) }
+      .to raise_error(ArgumentError, "attributes contain text that cannot be encoded as UTF-8") do |error|
+      expect(error.cause).to be_nil
+      [error.full_message, error.inspect].each do |text|
+        expect(text).not_to include(marker, "Another private sentence", "interview-invalid-utf8", "\xFF")
+      end
+    end
+    expect(a_request(:any, %r{\Ahttps://api\.getgist\.com/})).not_to have_been_made
+  end
 end

@@ -21,6 +21,8 @@ module GistAPI
 
       def extract(attrs = nil, **kwargs)
         http_post("/insights/extractions", attributes(attrs, kwargs), envelope: "extraction")
+      rescue JSON::GeneratorError
+        raise ArgumentError, "attributes contain text that cannot be encoded as UTF-8", cause: nil
       end
 
       def extraction(request_id)
