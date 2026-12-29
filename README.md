@@ -70,7 +70,7 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `events.list` | Yes |
 | `tags` | Yes |
 | `teams`, `teammates` | Yes |
-| `ticket_types`, `ticket_states`, `tickets` | Yes, with `read_tickets` for reads and `write_tickets` for writes (customer `tickets.create` also needs `write_conversations`) |
+| `ticket_types`, `ticket_states`, `tickets` | Yes, with `read_tickets` for reads (including private notes) and `write_tickets` for writes (including notes, assignment and status; customer `tickets.create` also needs `write_conversations`) |
 | `client.token_info` | Yes, with any valid token |
 | Everything else: `events.track`, subscription types, segments, forms, campaigns, companies, company properties, notes, deals, pipelines, stages, articles, collections, `help_center`, article redirects, assets, news, ecommerce | No: API key only |
 
@@ -493,9 +493,29 @@ client.conversations.convert_to_ticket(
 # Update a ticket (updates omit contact, message and assignment overrides)
 client.tickets.update(7, title: "Recount", description: nil, fields: { "14" => "Billing" })
 client.tickets.update(7, ticket_state_id: 3, skip_notifications: false, from: { type: "bot" })
+
+# Read private notes on an internal ticket (read_tickets or read-only key)
+notes = client.tickets.messages(7, page: 1, per_page: 50, order_by: "created_at", order: "desc")
+notes.each { |note| puts note["author"]["type"], note["body"] }
+notes.next_page
+
+# Add a private note (actor required; replies are rejected; never posts to the conversation)
+client.tickets.add_note(7, teammate_id: 5, body: "Stock checked", message_type: "note")
+client.tickets.add_note(7, from: { type: "bot" }, body: "Automated stock check")
+
+# Assign to a teammate or team, or clear the assignment with null
+client.tickets.assign(7, assignee_id: 5, from: { type: "bot" })
+client.tickets.assign(7, assignee_id: 9, assignee_type: "team")
+client.tickets.assign(7, assignee_id: nil)
+
+# Change state; snoozing needs a future Unix timestamp
+client.tickets.change_status(
+  7, state: "snoozed", snooze_until: Time.now.to_i + 3600, email: "ada@example.com"
+)
+client.tickets.change_status(7, state: "closed", from: { type: "bot" })
 ```
 
-`ticket_types.list`, `ticket_types.find`, `ticket_states.list`, `tickets.list`, `tickets.search` and `tickets.find` require the `read_tickets` OAuth scope or a workspace API key (read-only keys can read, including `tickets.search`). `tickets.create`, `tickets.update` and `conversations.convert_to_ticket` require a full workspace API key or OAuth `write_tickets`; customer creation and conversion also require `write_conversations`. `tickets.create` accepts a customer ticket with `contact` and `message` (from the contact or an active teammate) or an internal ticket with `conversation_id`, `team_assigned_id` and `teammate_assigned_id`; an omitted `team_assigned_id` uses the ticket type's default team, while explicit `nil` keeps no team. `tickets.update` rejects contact, message and assignment overrides, preserves `false` `skip_notifications` and passes custom `fields` through. A duplicate `conversations.convert_to_ticket` raises plain `GistAPI::ApiError` with status `409` and the existing ticket under `"ticket"` in `error.body`. Writes are not retried after an uncertain delivery, read timeout, reset or 5xx. `ticket_types` and `ticket_states` are single-page lists with no `pages` metadata. `tickets.list` and `tickets.search` return a `GistAPI::List`; an empty result comes back as `{"tickets" => {}}` and an empty list. `per_page` defaults to 50 and is capped at 150; `sort` or `order_by` accepts `updated_at` or `created_at` and `order` accepts `asc` or `desc`. Cursor pages return `pages["starting_after"]` and `pages["next"]`; `next_page` and `auto_paging_each` follow `pages["next"]`. `tickets.search` takes the `filter_query` array as its first argument and sends paging plus `created_since`/`updated_since` in the query; cursor pages re-POST the same original JSON body.
+`ticket_types.list`, `ticket_types.find`, `ticket_states.list`, `tickets.list`, `tickets.search`, `tickets.find` and `tickets.messages` require the `read_tickets` OAuth scope or a workspace API key (read-only keys can read, including `tickets.search` and private notes). `tickets.create`, `tickets.update`, `tickets.add_note`, `tickets.assign`, `tickets.change_status` and `conversations.convert_to_ticket` require a full workspace API key or OAuth `write_tickets`; customer creation and conversion also require `write_conversations`. `tickets.create` accepts a customer ticket with `contact` and `message` (from the contact or an active teammate) or an internal ticket with `conversation_id`, `team_assigned_id` and `teammate_assigned_id`; an omitted `team_assigned_id` uses the ticket type's default team, while explicit `nil` keeps no team. `tickets.update` rejects contact, message and assignment overrides, preserves `false` `skip_notifications` and passes custom `fields` through. A duplicate `conversations.convert_to_ticket` raises plain `GistAPI::ApiError` with status `409` and the existing ticket under `"ticket"` in `error.body`. The private activity calls act on internal tickets only; a customer ticket raises `GistAPI::UnprocessableEntityError` (422, `use_conversation`) instead of touching its conversation. `tickets.messages` returns a `GistAPI::List` of private notes newest first; an empty result is `{"messages" => [], "pages" => {}}`, and cursor pages follow `pages["next"]` via GET. `tickets.add_note` requires an actor (`teammate_id`, `email`, or `from` with bot/teammate identity) and rejects `message_type` other than `"note"` with 422 `internal_ticket_notes_only`; `tickets.assign` accepts `assignee_id` (`nil` clears) and `assignee_type: "team"`; `tickets.change_status` accepts `state` `"open"`, `"closed"` or `"snoozed"` with a future Unix `snooze_until` for snoozed. Writes are not retried after an uncertain delivery, read timeout, reset or 5xx. `ticket_types` and `ticket_states` are single-page lists with no `pages` metadata. `tickets.list` and `tickets.search` return a `GistAPI::List`; an empty result comes back as `{"tickets" => {}}` and an empty list. `per_page` defaults to 50 and is capped at 150; `sort` or `order_by` accepts `updated_at` or `created_at` and `order` accepts `asc` or `desc`. Cursor pages return `pages["starting_after"]` and `pages["next"]`; `next_page` and `auto_paging_each` follow `pages["next"]`. `tickets.search` takes the `filter_query` array as its first argument and sends paging plus `created_since`/`updated_since` in the query; cursor pages re-POST the same original JSON body.
 
 ## Assets
 

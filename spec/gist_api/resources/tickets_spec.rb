@@ -709,4 +709,449 @@ RSpec.describe GistAPI::Resources::Tickets do
       expect(a_request(:patch, unavailable_url)).to have_been_made.once
     end
   end
+
+  describe "#messages" do
+    let(:note) do
+      {
+        "id" => 21,
+        "ticket_id" => 7,
+        "message_type" => "note",
+        "is_inbound" => false,
+        "created_at" => 1_735_000_200,
+        "updated_at" => 1_735_000_200,
+        "channel" => "api",
+        "author" => { "type" => "teammate", "id" => 5, "email" => "ada@example.com" },
+        "body" => "Stock checked"
+      }
+    end
+
+    it "requests notes with paging filters and returns a messages List" do
+      url = "https://api.getgist.com/tickets/7/messages?page=2&per_page=50&order_by=created_at&order=desc"
+      page = { "first" => url, "last" => url }
+      stub_request(:get, url)
+        .with(headers: { "Authorization" => "Bearer tok" })
+        .to_return(status: 200, body: JSON.generate("messages" => [note], "pages" => page))
+
+      list = client.tickets.messages(7, page: 2, per_page: 50, order_by: "created_at", order: "desc")
+
+      expect(list).to be_a(GistAPI::List)
+      expect(list.to_a).to eq([note])
+      expect(list.pages).to eq(page)
+      expect(list.next_page?).to be(false)
+      expect(a_request(:get, url).with(headers: { "Authorization" => "Bearer tok" })).to have_been_made.once
+      expect(
+        a_request(:get, url).with { |request| !request.headers.key?("Content-Type") }
+      ).to have_been_made.once
+    end
+
+    it "preserves cursor order and returns an empty messages array page" do
+      cursor = "WyJ1cGRhdGVkX2F0IiwiYXNjIiwxNzM1MDAwMTUwMDAwMDAwLDdd.1735000200000000"
+      next_cursor = "WyJ1cGRhdGVkX2F0IiwiYXNjIiwxNzM1MDAwMTAwMDAwMDAwLDZd.1735000200000000"
+      url = "https://api.getgist.com/tickets/7/messages?per_page=1&order_by=updated_at&order=asc" \
+            "&starting_after=#{cursor}"
+      next_url = "https://api.getgist.com/tickets/7/messages?per_page=1&order_by=updated_at&order=asc" \
+                 "&starting_after=#{next_cursor}"
+      stub_request(:get, url).to_return(
+        status: 200,
+        body: JSON.generate("messages" => [note], "pages" => { "next" => next_url, "starting_after" => cursor })
+      )
+      stub_request(:get, next_url).to_return(
+        status: 200,
+        body: JSON.generate("messages" => [], "pages" => {})
+      )
+
+      first_page = client.tickets.messages(
+        7, per_page: 1, order_by: "updated_at", order: "asc", starting_after: cursor
+      )
+      expect(first_page.to_a).to eq([note])
+      expect(first_page.pages).to eq("next" => next_url, "starting_after" => cursor)
+      expect(first_page.next_page?).to be(true)
+      expect(a_request(:get, next_url)).not_to have_been_made
+
+      empty_page = first_page.next_page
+      expect(empty_page).to be_a(GistAPI::List)
+      expect(empty_page).to be_empty
+      expect(empty_page.to_a).to eq([])
+      expect(empty_page.pages).to eq({})
+      expect(empty_page.next_page?).to be(false)
+      expect(empty_page.next_page).to be_nil
+      expect(a_request(:get, url)).to have_been_made.once
+      expect(a_request(:get, next_url)).to have_been_made.once
+    end
+  end
+
+  describe "#add_note" do
+    let(:note) do
+      {
+        "id" => 21,
+        "ticket_id" => 7,
+        "message_type" => "note",
+        "is_inbound" => false,
+        "created_at" => 1_735_000_200,
+        "updated_at" => 1_735_000_200,
+        "channel" => "api",
+        "author" => { "type" => "teammate", "id" => 5, "email" => "ada@example.com" },
+        "body" => "Stock checked"
+      }
+    end
+
+    it "posts a private note with actor and unwraps the message envelope" do
+      url = "https://api.getgist.com/tickets/7/messages"
+      payload = { "teammate_id" => 5, "body" => "Stock checked", "message_type" => "note" }
+      stub_request(:post, url)
+        .with(
+          body: JSON.generate(payload),
+          headers: { "Authorization" => "Bearer tok", "Content-Type" => "application/json" }
+        )
+        .to_return(status: 200, body: JSON.generate("message" => note, "extra" => "ignored"))
+
+      result = client.tickets.add_note(7, teammate_id: 5, body: "Stock checked", message_type: "note")
+
+      expect(result).to eq(note)
+      expect(
+        a_request(:post, url).with(
+          body: JSON.generate(payload),
+          headers: { "Authorization" => "Bearer tok", "Content-Type" => "application/json" }
+        )
+      ).to have_been_made.once
+      expect(a_request(:any, %r{\Ahttps://api\.getgist\.com/conversations/})).not_to have_been_made
+    end
+
+    it "accepts bot and email actors and rejects a public reply" do
+      url = "https://api.getgist.com/tickets/7/messages"
+      bot_note = note.merge("id" => 22, "author" => { "type" => "bot" }, "body" => "Automated note")
+      human_note = note.merge("id" => 23, "body" => "Reviewing")
+      bot_payload = { "from" => { "type" => "bot" }, "body" => "Automated note" }
+      human_payload = { "email" => "ada@example.com", "body" => "Reviewing" }
+      reply_payload = { "teammate_id" => 5, "body" => "Public?", "message_type" => "reply" }
+      stub_request(:post, url).with(body: JSON.generate(bot_payload)).to_return(
+        status: 200, body: JSON.generate("message" => bot_note)
+      )
+      stub_request(:post, url).with(body: JSON.generate(human_payload)).to_return(
+        status: 200, body: JSON.generate("message" => human_note)
+      )
+      stub_request(:post, url).with(body: JSON.generate(reply_payload)).to_return(
+        status: 422,
+        body: JSON.generate(
+          "errors" => [
+            { "code" => "internal_ticket_notes_only", "message" => "Internal tickets accept notes only." }
+          ]
+        )
+      )
+
+      bot_result = client.tickets.add_note(7, from: { type: "bot" }, body: "Automated note")
+      human_result = client.tickets.add_note(7, email: "ada@example.com", body: "Reviewing")
+
+      expect(bot_result).to eq(bot_note)
+      expect(bot_result["author"]).to eq("type" => "bot")
+      expect(human_result).to eq(human_note)
+      expect(human_result["author"]).to include("type" => "teammate", "email" => "ada@example.com")
+      expect { client.tickets.add_note(7, teammate_id: 5, body: "Public?", message_type: "reply") }
+        .to raise_error(GistAPI::UnprocessableEntityError) do |error|
+          expect(error.status).to eq(422)
+          expect(error.code).to eq("internal_ticket_notes_only")
+          expect(error.message).to eq("Internal tickets accept notes only.")
+        end
+      expect(a_request(:post, url).with(body: JSON.generate(bot_payload))).to have_been_made.once
+      expect(a_request(:post, url).with(body: JSON.generate(human_payload))).to have_been_made.once
+      expect(a_request(:post, url).with(body: JSON.generate(reply_payload))).to have_been_made.once
+      expect(a_request(:post, %r{\Ahttps://api\.getgist\.com/conversations/})).not_to have_been_made
+    end
+  end
+
+  describe "#assign" do
+    it "assigns a teammate and unwraps the ticket envelope" do
+      url = "https://api.getgist.com/tickets/7/assign"
+      assigned = ticket.merge("teammate_assigned_id" => 5, "team_assigned_id" => nil)
+      payload = { "assignee_id" => 5, "from" => { "type" => "bot" } }
+      stub_request(:patch, url)
+        .with(
+          body: JSON.generate(payload),
+          headers: { "Authorization" => "Bearer tok", "Content-Type" => "application/json" }
+        )
+        .to_return(status: 200, body: JSON.generate("ticket" => assigned, "extra" => "ignored"))
+
+      result = client.tickets.assign(7, assignee_id: 5, from: { type: "bot" })
+
+      expect(result).to eq(assigned)
+      expect(result["teammate_assigned_id"]).to eq(5)
+      expect(result["team_assigned_id"]).to be_nil
+      expect(
+        a_request(:patch, url).with(
+          body: JSON.generate(payload),
+          headers: { "Authorization" => "Bearer tok", "Content-Type" => "application/json" }
+        )
+      ).to have_been_made.once
+    end
+
+    it "assigns a team and clears the assignment with explicit null" do
+      url = "https://api.getgist.com/tickets/7/assign"
+      team_ticket = ticket.merge("team_assigned_id" => 9, "teammate_assigned_id" => nil)
+      unassigned = ticket.merge("team_assigned_id" => nil, "teammate_assigned_id" => nil)
+      team_payload = { "assignee_id" => 9, "assignee_type" => "team" }
+      null_payload = { "assignee_id" => nil }
+      stub_request(:patch, url).with(body: JSON.generate(team_payload)).to_return(
+        status: 200, body: JSON.generate("ticket" => team_ticket)
+      )
+      stub_request(:patch, url).with(body: JSON.generate(null_payload)).to_return(
+        status: 200, body: JSON.generate("ticket" => unassigned)
+      )
+
+      team_result = client.tickets.assign(7, assignee_id: 9, assignee_type: "team")
+      cleared_result = client.tickets.assign(7, assignee_id: nil)
+
+      expect(team_result["team_assigned_id"]).to eq(9)
+      expect(team_result["teammate_assigned_id"]).to be_nil
+      expect(cleared_result["team_assigned_id"]).to be_nil
+      expect(a_request(:patch, url).with(body: JSON.generate(team_payload))).to have_been_made.once
+      expect(a_request(:patch, url).with(body: JSON.generate(null_payload))).to have_been_made.once
+      expect(a_request(:patch, url).with(body: '{"assignee_id":null}')).to have_been_made.once
+    end
+  end
+
+  describe "#change_status" do
+    it "closes a ticket and unwraps the ticket envelope" do
+      url = "https://api.getgist.com/tickets/7/status"
+      closed = ticket.merge("state" => "closed", "snoozed_until" => nil)
+      payload = { "state" => "closed", "from" => { "type" => "bot" } }
+      stub_request(:patch, url)
+        .with(
+          body: JSON.generate(payload),
+          headers: { "Authorization" => "Bearer tok", "Content-Type" => "application/json" }
+        )
+        .to_return(status: 200, body: JSON.generate("ticket" => closed, "extra" => "ignored"))
+
+      result = client.tickets.change_status(7, state: "closed", from: { type: "bot" })
+
+      expect(result).to eq(closed)
+      expect(result["state"]).to eq("closed")
+      expect(result["snoozed_until"]).to be_nil
+      expect(
+        a_request(:patch, url).with(
+          body: JSON.generate(payload),
+          headers: { "Authorization" => "Bearer tok", "Content-Type" => "application/json" }
+        )
+      ).to have_been_made.once
+    end
+
+    it "snoozes until an explicit timestamp and surfaces the customer-ticket refusal" do
+      url = "https://api.getgist.com/tickets/7/status"
+      customer_url = "https://api.getgist.com/tickets/8/status"
+      wake = 1_800_000_000
+      snoozed = ticket.merge("state" => "snoozed", "snoozed_until" => wake)
+      payload = { "state" => "snoozed", "snooze_until" => wake, "email" => "ada@example.com" }
+      stub_request(:patch, url).with(body: JSON.generate(payload)).to_return(
+        status: 200, body: JSON.generate("ticket" => snoozed)
+      )
+      stub_request(:patch, customer_url).with(
+        body: JSON.generate("state" => "closed", "teammate_id" => 5)
+      ).to_return(
+        status: 422,
+        body: JSON.generate(
+          "errors" => [
+            { "code" => "use_conversation", "message" => "Use the conversation for this customer ticket." }
+          ]
+        )
+      )
+
+      result = client.tickets.change_status(
+        7, state: "snoozed", snooze_until: wake, email: "ada@example.com"
+      )
+      expect(result["state"]).to eq("snoozed")
+      expect(result["snoozed_until"]).to eq(wake)
+      expect { client.tickets.change_status(8, state: "closed", teammate_id: 5) }
+        .to raise_error(GistAPI::UnprocessableEntityError) do |error|
+          expect(error.status).to eq(422)
+          expect(error.code).to eq("use_conversation")
+          expect(error.message).to eq("Use the conversation for this customer ticket.")
+        end
+      expect(a_request(:patch, url).with(body: JSON.generate(payload))).to have_been_made.once
+      expect(a_request(:patch, customer_url)).to have_been_made.once
+      expect(a_request(:post, %r{\Ahttps://api\.getgist\.com/conversations/})).not_to have_been_made
+    end
+  end
+
+  describe "ticket private activity failures and transport" do
+    it "rejects invalid ticket ids before making any request" do
+      [nil, "", " ", ".", ".."].each do |invalid|
+        message = [nil, "", " "].include?(invalid) ? "ticket_id is required" : "ticket_id is invalid"
+        expect { client.tickets.messages(invalid) }.to raise_error(ArgumentError, message)
+        expect { client.tickets.add_note(invalid, body: "Note") }.to raise_error(ArgumentError, message)
+        expect { client.tickets.assign(invalid, assignee_id: 5) }.to raise_error(ArgumentError, message)
+        expect { client.tickets.change_status(invalid, state: "closed") }.to raise_error(ArgumentError, message)
+      end
+      expect { client.tickets.add_note(7, "bad") }.to raise_error(ArgumentError, "attributes must be a Hash")
+      expect(a_request(:any, %r{\Ahttps://api\.getgist\.com/tickets/})).not_to have_been_made
+    end
+
+    it "maps malformed paging, auth, scope, unavailable and validation errors" do
+      messages_url = "https://api.getgist.com/tickets/7/messages"
+      note_url = "https://api.getgist.com/tickets/8/messages"
+      assign_url = "https://api.getgist.com/tickets/7/assign"
+      status_url = "https://api.getgist.com/tickets/9/status"
+      customer_url = "https://api.getgist.com/tickets/10/messages"
+      auth_body = JSON.generate("email" => "ada@example.com", "body" => "Note")
+      blank_body = JSON.generate("teammate_id" => 5, "body" => " ")
+      stub_request(:get, "#{messages_url}?page=0").to_return(
+        status: 400,
+        body: JSON.generate("errors" => [{ "code" => "invalid_parameters", "message" => "Invalid ticket pagination" }])
+      )
+      stub_request(:post, note_url).with(body: auth_body).to_return(
+        status: 401,
+        body: JSON.generate(
+          "errors" => [{ "code" => "authentication_failed", "message" => "Access token is missing in the request" }]
+        )
+      )
+      stub_request(:patch, assign_url).with(body: JSON.generate("assignee_id" => 5)).to_return(
+        status: 403,
+        body: JSON.generate("errors" => [{ "code" => "action_forbidden", "message" => "This API key is read only" }])
+      )
+      stub_request(:patch, status_url).with(body: JSON.generate("state" => "closed")).to_return(
+        status: 404,
+        body: JSON.generate(
+          "errors" => [{ "code" => "not_found", "field" => "id", "value" => "9", "message" => "Couldn't find Ticket" }]
+        )
+      )
+      stub_request(:post, note_url).with(body: blank_body).to_return(
+        status: 422,
+        body: JSON.generate(
+          "errors" => [
+            { "code" => "not_valid", "field" => "body", "message" => "Write a note within the message limit." }
+          ]
+        )
+      )
+      stub_request(:get, customer_url).to_return(
+        status: 422,
+        body: JSON.generate(
+          "errors" => [
+            { "code" => "use_conversation", "message" => "Use the conversation for this customer ticket." }
+          ]
+        )
+      )
+
+      expect { client.tickets.messages(7, page: 0) }.to raise_error(GistAPI::BadRequestError) do |error|
+        expect(error.status).to eq(400)
+        expect(error.code).to eq("invalid_parameters")
+        expect(error.message).to eq("Invalid ticket pagination")
+      end
+      expect { client.tickets.add_note(8, email: "ada@example.com", body: "Note") }
+        .to raise_error(GistAPI::AuthenticationError) do |error|
+          expect(error.status).to eq(401)
+          expect(error.code).to eq("authentication_failed")
+          expect(error.message).to eq("Access token is missing in the request")
+        end
+      expect { client.tickets.assign(7, assignee_id: 5) }.to raise_error(GistAPI::PermissionError) do |error|
+        expect(error.status).to eq(403)
+        expect(error.code).to eq("action_forbidden")
+        expect(error.message).to eq("This API key is read only")
+      end
+      expect { client.tickets.change_status(9, state: "closed") }.to raise_error(GistAPI::NotFoundError) do |error|
+        expect(error.status).to eq(404)
+        expect(error.code).to eq("not_found")
+        expect(error.message).to eq("Couldn't find Ticket")
+      end
+      expect { client.tickets.add_note(8, teammate_id: 5, body: " ") }
+        .to raise_error(GistAPI::UnprocessableEntityError) do |error|
+          expect(error.status).to eq(422)
+          expect(error.code).to eq("not_valid")
+          expect(error.message).to eq("Write a note within the message limit.")
+        end
+      expect { client.tickets.messages(10) }.to raise_error(GistAPI::UnprocessableEntityError) do |error|
+        expect(error.status).to eq(422)
+        expect(error.code).to eq("use_conversation")
+        expect(error.message).to eq("Use the conversation for this customer ticket.")
+      end
+      expect(a_request(:get, "#{messages_url}?page=0")).to have_been_made.once
+      expect(a_request(:post, note_url).with(body: auth_body)).to have_been_made.once
+      expect(a_request(:patch, assign_url)).to have_been_made.once
+      expect(a_request(:patch, status_url)).to have_been_made.once
+      expect(a_request(:post, note_url).with(body: blank_body)).to have_been_made.once
+      expect(a_request(:get, customer_url)).to have_been_made.once
+      expect(a_request(:any, %r{\Ahttps://api\.getgist\.com/conversations/})).not_to have_been_made
+    end
+
+    it "retries 429 on writes and GET transient failures" do
+      retrying = GistAPI::Client.new(access_token: "tok", max_retries: 2)
+      allow_any_instance_of(GistAPI::Transport).to receive(:pause)
+      messages_url = "https://api.getgist.com/tickets/7/messages"
+      timeout_url = "https://api.getgist.com/tickets/6/messages"
+      assign_url = "https://api.getgist.com/tickets/7/assign"
+      status_url = "https://api.getgist.com/tickets/7/status"
+      note_payload = { "teammate_id" => 5, "body" => "Retry note" }
+      note = {
+        "id" => 21, "ticket_id" => 7, "message_type" => "note",
+        "author" => { "type" => "teammate", "id" => 5 }, "body" => "Retry note"
+      }
+      stub_request(:get, messages_url)
+        .to_return(status: 503, body: JSON.generate("status" => "error", "errors" => "Unavailable"))
+        .then.to_return(status: 200, body: JSON.generate("messages" => [], "pages" => {}))
+      stub_request(:get, timeout_url)
+        .to_raise(Net::ReadTimeout)
+        .then.to_return(status: 200, body: JSON.generate("messages" => [], "pages" => {}))
+      stub_request(:post, messages_url)
+        .with(body: JSON.generate(note_payload))
+        .to_return(status: 429, body: JSON.generate("message" => "Too many requests"))
+        .then.to_return(status: 200, body: JSON.generate("message" => note))
+      stub_request(:patch, assign_url)
+        .with(body: JSON.generate("assignee_id" => 5))
+        .to_return(status: 429, body: JSON.generate("message" => "Too many requests"))
+        .then.to_return(
+          status: 200,
+          body: JSON.generate("ticket" => ticket.merge("teammate_assigned_id" => 5))
+        )
+      stub_request(:patch, status_url)
+        .with(body: JSON.generate("state" => "closed"))
+        .to_return(status: 429, body: JSON.generate("message" => "Too many requests"))
+        .then.to_return(
+          status: 200,
+          body: JSON.generate("ticket" => ticket.merge("state" => "closed"))
+        )
+
+      expect(retrying.tickets.messages(7).to_a).to eq([])
+      expect(retrying.tickets.messages(6).to_a).to eq([])
+      expect(retrying.tickets.add_note(7, teammate_id: 5, body: "Retry note")).to eq(note)
+      expect(retrying.tickets.assign(7, assignee_id: 5)["teammate_assigned_id"]).to eq(5)
+      expect(retrying.tickets.change_status(7, state: "closed")["state"]).to eq("closed")
+      expect(a_request(:get, messages_url)).to have_been_made.twice
+      expect(a_request(:get, timeout_url)).to have_been_made.twice
+      expect(a_request(:post, messages_url).with(body: JSON.generate(note_payload))).to have_been_made.twice
+      expect(a_request(:patch, assign_url).with(body: JSON.generate("assignee_id" => 5))).to have_been_made.twice
+      expect(
+        a_request(:patch, status_url).with(body: JSON.generate("state" => "closed"))
+      ).to have_been_made.twice
+    end
+
+    it "never retries uncertain writes after a read timeout or 503" do
+      retrying = GistAPI::Client.new(access_token: "tok", max_retries: 2)
+      allow_any_instance_of(GistAPI::Transport).to receive(:pause)
+      note_url = "https://api.getgist.com/tickets/7/messages"
+      assign_url = "https://api.getgist.com/tickets/8/assign"
+      status_url = "https://api.getgist.com/tickets/9/status"
+      note_body = JSON.generate("teammate_id" => 5, "body" => "Lost")
+      assign_body = JSON.generate("assignee_id" => 5)
+      status_body = JSON.generate("state" => "closed")
+      stub_request(:post, note_url).with(body: note_body).to_raise(Net::ReadTimeout)
+      stub_request(:patch, assign_url).with(body: assign_body).to_return(
+        status: 503, body: JSON.generate("status" => "error", "errors" => "Unavailable")
+      )
+      stub_request(:patch, status_url).with(body: status_body).to_raise(Net::ReadTimeout)
+
+      expect { retrying.tickets.add_note(7, teammate_id: 5, body: "Lost") }
+        .to raise_error(GistAPI::ConnectionError) do |error|
+          expect(error.cause).to be_a(Net::ReadTimeout)
+        end
+      expect { retrying.tickets.assign(8, assignee_id: 5) }
+        .to raise_error(GistAPI::ServerError) do |error|
+          expect(error.status).to eq(503)
+          expect(error.message).to eq("Unavailable")
+        end
+      expect { retrying.tickets.change_status(9, state: "closed") }
+        .to raise_error(GistAPI::ConnectionError) do |error|
+          expect(error.cause).to be_a(Net::ReadTimeout)
+        end
+      expect(a_request(:post, note_url).with(body: note_body)).to have_been_made.once
+      expect(a_request(:patch, assign_url).with(body: assign_body)).to have_been_made.once
+      expect(a_request(:patch, status_url).with(body: status_body)).to have_been_made.once
+    end
+  end
 end

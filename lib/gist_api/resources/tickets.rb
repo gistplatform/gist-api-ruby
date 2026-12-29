@@ -27,6 +27,34 @@ module GistAPI
       def update(id, attrs = nil, **kwargs)
         http_patch(path("tickets", require_id!(id)), attributes(attrs, kwargs), envelope: "ticket")
       end
+
+      def messages(ticket_id, **params)
+        list_at(path("tickets", require_id!(ticket_id, "ticket_id"), "messages"), params, "messages")
+      end
+
+      def add_note(ticket_id, attrs = nil, **kwargs)
+        http_post(
+          path("tickets", require_id!(ticket_id, "ticket_id"), "messages"),
+          attributes(attrs, kwargs),
+          envelope: "message"
+        )
+      end
+
+      def assign(ticket_id, attrs = nil, **kwargs)
+        http_patch(
+          path("tickets", require_id!(ticket_id, "ticket_id"), "assign"),
+          attributes(attrs, kwargs),
+          envelope: "ticket"
+        )
+      end
+
+      def change_status(ticket_id, attrs = nil, **kwargs)
+        http_patch(
+          path("tickets", require_id!(ticket_id, "ticket_id"), "status"),
+          attributes(attrs, kwargs),
+          envelope: "ticket"
+        )
+      end
     end
   end
 end
