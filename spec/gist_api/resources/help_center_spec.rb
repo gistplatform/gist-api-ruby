@@ -8,8 +8,8 @@ RSpec.describe GistAPI::Resources::HelpCenter do
       url = "https://api.getgist.com/help_center/contents?language=en&page=1&per_page=20"
       page = { "first" => url, "last" => url }
       items = [
-        { "type" => "collection", "id" => "42", "name" => "Guides", "position" => 1 },
-        { "type" => "collection", "id" => "57", "name" => "Help", "position" => 2 }
+        { "type" => "collection", "id" => 42, "name" => "Guides", "position" => 1 },
+        { "type" => "collection", "id" => 57, "name" => "Help", "position" => 2 }
       ]
       stub_request(:get, url)
         .with(headers: { "Authorization" => "Bearer tok" })

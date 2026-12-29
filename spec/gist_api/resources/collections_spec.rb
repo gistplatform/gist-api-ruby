@@ -147,10 +147,10 @@ RSpec.describe GistAPI::Resources::Collections do
       page = { "first" => url, "last" => url }
       items = [
         {
-          "type" => "article", "id" => "7", "title" => "Reset", "language" => "en",
+          "type" => "article", "id" => 7, "title" => "Reset", "language" => "en",
           "status" => "published", "position" => 1
         },
-        { "type" => "collection", "id" => "8", "name" => "Guides", "position" => 2 }
+        { "type" => "collection", "id" => 8, "name" => "Guides", "position" => 2 }
       ]
       stub_request(:get, url)
         .with(headers: { "Authorization" => "Bearer tok" })
@@ -171,11 +171,11 @@ RSpec.describe GistAPI::Resources::Collections do
       first_url = "https://api.getgist.com/collections/42/contents?language=en&page=1&per_page=1"
       next_url = "https://api.getgist.com/collections/42/contents?language=en&page=2&per_page=1"
       first_item = {
-        "type" => "article", "id" => "7", "title" => "Reset", "language" => "en",
+        "type" => "article", "id" => 7, "title" => "Reset", "language" => "en",
         "status" => "published", "position" => 1
       }
       second_item = {
-        "type" => "article", "id" => "9", "title" => "Billing", "language" => "en",
+        "type" => "article", "id" => 9, "title" => "Billing", "language" => "en",
         "status" => "draft", "position" => 2
       }
       stub_request(:get, first_url).to_return(
@@ -227,8 +227,8 @@ RSpec.describe GistAPI::Resources::Collections do
 
     it "moves mixed item shapes with position" do
       url = "https://api.getgist.com/collections/42/contents"
-      entries = ["article_7", { type: "collection", id: 42 }]
-      payload = { "move" => ["article_7", { "type" => "collection", "id" => 42 }], "position" => 1 }
+      entries = ["article_7", { type: "collection", id: 8 }]
+      payload = { "move" => ["article_7", { "type" => "collection", "id" => 8 }], "position" => 1 }
       stub_request(:patch, url)
         .with(body: JSON.generate(payload), headers: { "Content-Type" => "application/json" })
         .to_return(status: 200, body: JSON.generate("success" => true))
@@ -236,7 +236,7 @@ RSpec.describe GistAPI::Resources::Collections do
       result = client.collections.update_contents("42", move: entries, position: 1)
 
       expect(result).to eq("success" => true)
-      expect(entries).to eq(["article_7", { type: "collection", id: 42 }])
+      expect(entries).to eq(["article_7", { type: "collection", id: 8 }])
       expect(
         a_request(:patch, url)
           .with(body: JSON.generate(payload), headers: { "Content-Type" => "application/json" })
