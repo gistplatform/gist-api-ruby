@@ -55,6 +55,35 @@ module GistAPI
           envelope: "ticket"
         )
       end
+
+      def link(ticket_id, attrs = nil, **kwargs)
+        http_post(
+          path("tickets", require_id!(ticket_id, "ticket_id"), "link"),
+          attributes(attrs, kwargs),
+          envelope: "ticket"
+        )
+      end
+
+      def unlink(ticket_id, attrs = nil, **kwargs)
+        http_delete(
+          path("tickets", require_id!(ticket_id, "ticket_id"), "link"),
+          body: attributes(attrs, kwargs),
+          envelope: "ticket"
+        )
+      end
+
+      def share(ticket_id, attrs = nil, **kwargs)
+        http_post(
+          path("tickets", require_id!(ticket_id, "ticket_id"), "share"),
+          attributes(attrs, kwargs),
+          envelope: "ticket"
+        )
+      end
+
+      def delete(id, attrs = nil, **kwargs)
+        body = attributes(attrs, kwargs)
+        http_delete(path("tickets", require_id!(id)), body: body.empty? ? nil : body, envelope: "ticket")
+      end
     end
   end
 end

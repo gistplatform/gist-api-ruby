@@ -1154,4 +1154,403 @@ RSpec.describe GistAPI::Resources::Tickets do
       expect(a_request(:patch, status_url).with(body: status_body)).to have_been_made.once
     end
   end
+
+  describe "#link" do
+    it "links a conversation with an optional actor and unwraps the ticket envelope" do
+      url = "https://api.getgist.com/tickets/7/link"
+      linked = ticket.merge("linked_conversation_id" => 42)
+      payload = { "conversation_id" => 42, "from" => { "type" => "bot" } }
+      stub_request(:post, url)
+        .with(
+          body: JSON.generate(payload),
+          headers: { "Authorization" => "Bearer tok", "Content-Type" => "application/json" }
+        )
+        .to_return(status: 200, body: JSON.generate("ticket" => linked, "extra" => "ignored"))
+
+      result = client.tickets.link(7, conversation_id: 42, from: { type: "bot" })
+
+      expect(result).to eq(linked)
+      expect(result["linked_conversation_id"]).to eq(42)
+      expect(
+        a_request(:post, url).with(
+          body: JSON.generate(payload),
+          headers: { "Authorization" => "Bearer tok", "Content-Type" => "application/json" }
+        )
+      ).to have_been_made.once
+    end
+
+    it "rejects a conversation with a different contact" do
+      url = "https://api.getgist.com/tickets/7/link"
+      payload = { "conversation_id" => 43 }
+      stub_request(:post, url)
+        .with(body: JSON.generate(payload))
+        .to_return(
+          status: 422,
+          body: JSON.generate(
+            "errors" => [
+              { "code" => "other_contact", "message" => "Choose a conversation with the same contact." }
+            ]
+          )
+        )
+
+      expect { client.tickets.link(7, conversation_id: 43) }
+        .to raise_error(GistAPI::UnprocessableEntityError) do |error|
+          expect(error.status).to eq(422)
+          expect(error.code).to eq("other_contact")
+          expect(error.message).to eq("Choose a conversation with the same contact.")
+        end
+      expect(a_request(:post, url).with(body: JSON.generate(payload))).to have_been_made.once
+    end
+  end
+
+  describe "#unlink" do
+    it "sends conversation_id and an optional actor in the DELETE JSON body" do
+      url = "https://api.getgist.com/tickets/7/link"
+      unlinked = ticket.merge("linked_conversation_id" => nil)
+      payload = { "conversation_id" => 42, "teammate_id" => 5 }
+      stub_request(:delete, url)
+        .with(
+          body: JSON.generate(payload),
+          headers: { "Authorization" => "Bearer tok", "Content-Type" => "application/json" }
+        )
+        .to_return(status: 200, body: JSON.generate("ticket" => unlinked, "extra" => "ignored"))
+
+      result = client.tickets.unlink(7, conversation_id: 42, teammate_id: 5)
+
+      expect(result).to eq(unlinked)
+      expect(result["linked_conversation_id"]).to be_nil
+      expect(
+        a_request(:delete, url).with(
+          body: JSON.generate(payload),
+          headers: { "Authorization" => "Bearer tok", "Content-Type" => "application/json" }
+        )
+      ).to have_been_made.once
+      expect(a_request(:delete, %r{\Ahttps://api\.getgist\.com/tickets/7/link\?})).not_to have_been_made
+    end
+
+    it "keeps conversation_id out of the query and surfaces the shared ticket refusal" do
+      url = "https://api.getgist.com/tickets/8/link"
+      shared_url = "https://api.getgist.com/tickets/9/link"
+      unlinked = ticket.merge("id" => 8, "linked_conversation_id" => nil)
+      payload = { "conversation_id" => 42 }
+      stub_request(:delete, url)
+        .with(
+          body: JSON.generate(payload),
+          headers: { "Content-Type" => "application/json" }
+        )
+        .to_return(status: 200, body: JSON.generate("ticket" => unlinked))
+      stub_request(:delete, shared_url)
+        .with(
+          body: JSON.generate(payload),
+          headers: { "Content-Type" => "application/json" }
+        )
+        .to_return(
+          status: 422,
+          body: JSON.generate(
+            "errors" => [
+              { "code" => "shared", "message" => "A shared ticket cannot be unlinked or moved." }
+            ]
+          )
+        )
+
+      result = client.tickets.unlink(8, conversation_id: 42)
+
+      expect(result["linked_conversation_id"]).to be_nil
+      expect { client.tickets.unlink(9, conversation_id: 42) }
+        .to raise_error(GistAPI::UnprocessableEntityError) do |error|
+          expect(error.status).to eq(422)
+          expect(error.code).to eq("shared")
+          expect(error.message).to eq("A shared ticket cannot be unlinked or moved.")
+        end
+      [url, shared_url].each do |endpoint|
+        expect(
+          a_request(:delete, endpoint).with do |request|
+            request.uri.query.nil? && request.body == JSON.generate(payload)
+          end
+        ).to have_been_made.once
+        expect(a_request(:delete, /\A#{Regexp.escape(endpoint)}\?/)).not_to have_been_made
+      end
+    end
+  end
+
+  describe "#share" do
+    it "shares a ticket with an optional actor and unwraps the ticket envelope" do
+      url = "https://api.getgist.com/tickets/7/share"
+      shared = ticket.merge("shared" => true)
+      payload = { "from" => { "type" => "bot" } }
+      stub_request(:post, url)
+        .with(
+          body: JSON.generate(payload),
+          headers: { "Authorization" => "Bearer tok", "Content-Type" => "application/json" }
+        )
+        .to_return(status: 200, body: JSON.generate("ticket" => shared, "extra" => "ignored"))
+
+      result = client.tickets.share(7, from: { type: "bot" })
+
+      expect(result).to eq(shared)
+      expect(result["shared"]).to be(true)
+      expect(
+        a_request(:post, url).with(
+          body: JSON.generate(payload),
+          headers: { "Authorization" => "Bearer tok", "Content-Type" => "application/json" }
+        )
+      ).to have_been_made.once
+    end
+
+    it "allows omitting actor attrs and surfaces the shared ticket refusal" do
+      url = "https://api.getgist.com/tickets/8/share"
+      refused_url = "https://api.getgist.com/tickets/7/share"
+      shared = ticket.merge("id" => 8, "shared" => true)
+      stub_request(:post, url)
+        .with(body: "{}", headers: { "Content-Type" => "application/json" })
+        .to_return(status: 200, body: JSON.generate("ticket" => shared))
+      stub_request(:post, refused_url)
+        .with(body: "{}", headers: { "Content-Type" => "application/json" })
+        .to_return(
+          status: 422,
+          body: JSON.generate(
+            "errors" => [
+              { "code" => "already_shared", "message" => "This conversation already shares a ticket." }
+            ]
+          )
+        )
+
+      result = client.tickets.share(8)
+
+      expect(result).to eq(shared)
+      expect { client.tickets.share(7) }
+        .to raise_error(GistAPI::UnprocessableEntityError) do |error|
+          expect(error.status).to eq(422)
+          expect(error.code).to eq("already_shared")
+          expect(error.message).to eq("This conversation already shares a ticket.")
+        end
+      expect(a_request(:post, url).with(body: "{}")).to have_been_made.once
+      expect(a_request(:post, refused_url).with(body: "{}")).to have_been_made.once
+    end
+  end
+
+  describe "#delete" do
+    it "sends no body and returns the deleted ticket" do
+      url = "https://api.getgist.com/tickets/7"
+      deleted = ticket.merge("title" => "Deleted ticket")
+      stub_request(:delete, url)
+        .with { |request| request.body.nil? && !request.headers.key?("Content-Type") }
+        .to_return(status: 200, body: JSON.generate("ticket" => deleted, "extra" => "ignored"))
+
+      result = client.tickets.delete(7)
+
+      expect(result).to eq(deleted)
+      expect(result["id"]).to eq(7)
+      expect(
+        a_request(:delete, url).with do |request|
+          request.uri.query.nil? && request.body.nil? && !request.headers.key?("Content-Type")
+        end
+      ).to have_been_made.once
+      expect(a_request(:delete, url)).to have_been_made.once
+    end
+
+    it "accepts an actor body and never replays a delete after a lost response" do
+      url = "https://api.getgist.com/tickets/7"
+      deleted = ticket.merge("id" => 7, "title" => "Deleted")
+      payload = { "from" => { "type" => "bot" } }
+      stub_request(:delete, url)
+        .with(
+          body: JSON.generate(payload),
+          headers: { "Authorization" => "Bearer tok", "Content-Type" => "application/json" }
+        )
+        .to_return(status: 200, body: JSON.generate("ticket" => deleted))
+
+      result = client.tickets.delete(7, from: { type: "bot" })
+
+      expect(result).to eq(deleted)
+      expect(
+        a_request(:delete, url).with(
+          body: JSON.generate(payload),
+          headers: { "Content-Type" => "application/json" }
+        )
+      ).to have_been_made.once
+
+      retrying = GistAPI::Client.new(access_token: "tok", max_retries: 2)
+      allow_any_instance_of(GistAPI::Transport).to receive(:pause)
+      lost_url = "https://api.getgist.com/tickets/8"
+      stub_request(:delete, lost_url).to_raise(Net::ReadTimeout)
+
+      expect { retrying.tickets.delete(8) }
+        .to raise_error(GistAPI::ConnectionError) do |error|
+          expect(error.cause).to be_a(Net::ReadTimeout)
+        end
+      expect(a_request(:delete, lost_url)).to have_been_made.once
+    end
+  end
+
+  describe "ticket link, share and deletion failures and transport" do
+    it "rejects invalid ticket ids and attribute maps before making any request" do
+      [nil, "", " ", ".", ".."].each do |invalid|
+        ticket_message = [nil, "", " "].include?(invalid) ? "ticket_id is required" : "ticket_id is invalid"
+        id_message = [nil, "", " "].include?(invalid) ? "id is required" : "id is invalid"
+        expect { client.tickets.link(invalid, conversation_id: 42) }.to raise_error(ArgumentError, ticket_message)
+        expect { client.tickets.unlink(invalid, conversation_id: 42) }.to raise_error(ArgumentError, ticket_message)
+        expect { client.tickets.share(invalid) }.to raise_error(ArgumentError, ticket_message)
+        expect { client.tickets.delete(invalid) }.to raise_error(ArgumentError, id_message)
+      end
+      expect { client.tickets.link(7, "bad") }.to raise_error(ArgumentError, "attributes must be a Hash")
+      expect { client.tickets.unlink(7, "bad") }.to raise_error(ArgumentError, "attributes must be a Hash")
+      expect { client.tickets.share(7, "bad") }.to raise_error(ArgumentError, "attributes must be a Hash")
+      expect { client.tickets.delete(7, "bad") }.to raise_error(ArgumentError, "attributes must be a Hash")
+      expect(a_request(:any, %r{\Ahttps://api\.getgist\.com/tickets/})).not_to have_been_made
+    end
+
+    it "maps unlink body, auth, permission, unavailable and customer-ticket refusals" do
+      unlink_url = "https://api.getgist.com/tickets/7/link"
+      link_url = "https://api.getgist.com/tickets/8/link"
+      share_url = "https://api.getgist.com/tickets/9/share"
+      delete_url = "https://api.getgist.com/tickets/10"
+      customer_url = "https://api.getgist.com/tickets/11/link"
+      stub_request(:delete, unlink_url).with(body: '{"conversation_id":42}').to_return(
+        status: 400,
+        body: JSON.generate(
+          "errors" => [{ "code" => "invalid_parameters", "message" => "Provide conversation_id in the JSON body." }]
+        )
+      )
+      stub_request(:post, link_url).with(body: '{"conversation_id":42}').to_return(
+        status: 401,
+        body: JSON.generate(
+          "errors" => [{ "code" => "authentication_failed", "message" => "Access token is missing in the request" }]
+        )
+      )
+      stub_request(:post, share_url).with(body: "{}").to_return(
+        status: 403,
+        body: JSON.generate("errors" => [{ "code" => "action_forbidden", "message" => "This API key is read only" }])
+      )
+      stub_request(:delete, delete_url).to_return(
+        status: 404,
+        body: JSON.generate(
+          "errors" => [{ "code" => "not_found", "field" => "id", "value" => "10", "message" => "Couldn't find Ticket" }]
+        )
+      )
+      stub_request(:post, customer_url).with(body: '{"conversation_id":43}').to_return(
+        status: 422,
+        body: JSON.generate(
+          "errors" => [
+            { "code" => "use_conversation", "message" => "Use the conversation for this customer ticket." }
+          ]
+        )
+      )
+
+      expect { client.tickets.unlink(7, conversation_id: 42) }
+        .to raise_error(GistAPI::BadRequestError) do |error|
+          expect(error.status).to eq(400)
+          expect(error.code).to eq("invalid_parameters")
+          expect(error.message).to eq("Provide conversation_id in the JSON body.")
+        end
+      expect { client.tickets.link(8, conversation_id: 42) }
+        .to raise_error(GistAPI::AuthenticationError) do |error|
+          expect(error.status).to eq(401)
+          expect(error.code).to eq("authentication_failed")
+          expect(error.message).to eq("Access token is missing in the request")
+        end
+      expect { client.tickets.share(9) }.to raise_error(GistAPI::PermissionError) do |error|
+        expect(error.status).to eq(403)
+        expect(error.code).to eq("action_forbidden")
+        expect(error.message).to eq("This API key is read only")
+      end
+      expect { client.tickets.delete(10) }.to raise_error(GistAPI::NotFoundError) do |error|
+        expect(error.status).to eq(404)
+        expect(error.code).to eq("not_found")
+        expect(error.message).to eq("Couldn't find Ticket")
+      end
+      expect { client.tickets.link(11, conversation_id: 43) }
+        .to raise_error(GistAPI::UnprocessableEntityError) do |error|
+          expect(error.status).to eq(422)
+          expect(error.code).to eq("use_conversation")
+          expect(error.message).to eq("Use the conversation for this customer ticket.")
+        end
+      expect(a_request(:delete, unlink_url)).to have_been_made.once
+      expect(a_request(:post, link_url)).to have_been_made.once
+      expect(a_request(:post, share_url)).to have_been_made.once
+      expect(a_request(:delete, delete_url)).to have_been_made.once
+      expect(a_request(:post, customer_url)).to have_been_made.once
+    end
+
+    it "retries 429 on link, unlink, share and delete writes" do
+      retrying = GistAPI::Client.new(access_token: "tok", max_retries: 2)
+      allow_any_instance_of(GistAPI::Transport).to receive(:pause)
+      link_url = "https://api.getgist.com/tickets/7/link"
+      unlink_url = "https://api.getgist.com/tickets/8/link"
+      share_url = "https://api.getgist.com/tickets/9/share"
+      delete_url = "https://api.getgist.com/tickets/10"
+      linked = ticket.merge("linked_conversation_id" => 42)
+      unlinked = ticket.merge("id" => 8, "linked_conversation_id" => nil)
+      shared = ticket.merge("id" => 9, "shared" => true)
+      deleted = ticket.merge("id" => 10, "title" => "Deleted")
+      link_body = { "conversation_id" => 42 }
+      unlink_body = { "conversation_id" => 42 }
+      stub_request(:post, link_url)
+        .with(body: JSON.generate(link_body))
+        .to_return(status: 429, body: JSON.generate("message" => "Too many requests"))
+        .then.to_return(status: 200, body: JSON.generate("ticket" => linked))
+      stub_request(:delete, unlink_url)
+        .with(body: JSON.generate(unlink_body))
+        .to_return(status: 429, body: JSON.generate("message" => "Too many requests"))
+        .then.to_return(status: 200, body: JSON.generate("ticket" => unlinked))
+      stub_request(:post, share_url)
+        .with(body: "{}")
+        .to_return(status: 429, body: JSON.generate("message" => "Too many requests"))
+        .then.to_return(status: 200, body: JSON.generate("ticket" => shared))
+      stub_request(:delete, delete_url)
+        .to_return(status: 429, body: JSON.generate("message" => "Too many requests"))
+        .then.to_return(status: 200, body: JSON.generate("ticket" => deleted))
+
+      expect(retrying.tickets.link(7, conversation_id: 42)).to eq(linked)
+      expect(retrying.tickets.unlink(8, conversation_id: 42)).to eq(unlinked)
+      expect(retrying.tickets.share(9)).to eq(shared)
+      expect(retrying.tickets.delete(10)).to eq(deleted)
+      expect(a_request(:post, link_url).with(body: JSON.generate(link_body))).to have_been_made.twice
+      expect(a_request(:delete, unlink_url).with(body: JSON.generate(unlink_body))).to have_been_made.twice
+      expect(a_request(:post, share_url).with(body: "{}")).to have_been_made.twice
+      expect(a_request(:delete, delete_url)).to have_been_made.twice
+    end
+
+    it "never retries uncertain link, unlink, share or delete writes after a read timeout or 503" do
+      retrying = GistAPI::Client.new(access_token: "tok", max_retries: 2)
+      allow_any_instance_of(GistAPI::Transport).to receive(:pause)
+      link_url = "https://api.getgist.com/tickets/7/link"
+      unlink_url = "https://api.getgist.com/tickets/8/link"
+      share_url = "https://api.getgist.com/tickets/9/share"
+      delete_url = "https://api.getgist.com/tickets/10"
+      link_body = JSON.generate("conversation_id" => 42)
+      unlink_body = JSON.generate("conversation_id" => 42)
+      stub_request(:post, link_url).with(body: link_body).to_raise(Net::ReadTimeout)
+      stub_request(:delete, unlink_url).with(body: unlink_body).to_return(
+        status: 503, body: JSON.generate("status" => "error", "errors" => "Unavailable")
+      )
+      stub_request(:post, share_url).with(body: "{}").to_raise(Net::ReadTimeout)
+      stub_request(:delete, delete_url).to_return(
+        status: 503, body: JSON.generate("status" => "error", "errors" => "Unavailable")
+      )
+
+      expect { retrying.tickets.link(7, conversation_id: 42) }
+        .to raise_error(GistAPI::ConnectionError) do |error|
+          expect(error.cause).to be_a(Net::ReadTimeout)
+        end
+      expect { retrying.tickets.unlink(8, conversation_id: 42) }
+        .to raise_error(GistAPI::ServerError) do |error|
+          expect(error.status).to eq(503)
+          expect(error.message).to eq("Unavailable")
+        end
+      expect { retrying.tickets.share(9) }
+        .to raise_error(GistAPI::ConnectionError) do |error|
+          expect(error.cause).to be_a(Net::ReadTimeout)
+        end
+      expect { retrying.tickets.delete(10) }
+        .to raise_error(GistAPI::ServerError) do |error|
+          expect(error.status).to eq(503)
+          expect(error.message).to eq("Unavailable")
+        end
+      expect(a_request(:post, link_url).with(body: link_body)).to have_been_made.once
+      expect(a_request(:delete, unlink_url).with(body: unlink_body)).to have_been_made.once
+      expect(a_request(:post, share_url).with(body: "{}")).to have_been_made.once
+      expect(a_request(:delete, delete_url)).to have_been_made.once
+    end
+  end
 end
